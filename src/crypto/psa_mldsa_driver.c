@@ -15,6 +15,7 @@
 #include <psa/crypto.h>
 #include <psa/crypto_types.h>
 #include <psa/crypto_values.h>
+#include <pqcp_zephyr/psa_pqc_ids.h>
 #endif
 
 #include <string.h>
@@ -26,16 +27,6 @@
  * ML-DSA support is standardized. For now, we define provisional values.
  */
 
-#ifndef PSA_ALG_ML_DSA_44
-/* ML-DSA algorithm identifiers (provisional) */
-#define PSA_ALG_ML_DSA_44     ((psa_algorithm_t)0x06000F00)
-#define PSA_ALG_ML_DSA_65     ((psa_algorithm_t)0x06000F01)
-#define PSA_ALG_ML_DSA_87     ((psa_algorithm_t)0x06000F02)
-
-/* ML-DSA key types (provisional) */
-#define PSA_KEY_TYPE_ML_DSA_PUBLIC_KEY   ((psa_key_type_t)0x4003)
-#define PSA_KEY_TYPE_ML_DSA_KEY_PAIR     ((psa_key_type_t)0x7003)
-#endif
 
 #ifdef CONFIG_PQCP_PSA_DRIVER_MLDSA
 
@@ -43,24 +34,56 @@
  * Helper functions
  */
 
-static pqcp_mldsa_level_t psa_alg_to_mldsa_level(psa_algorithm_t alg)
+/* PQC Extension 2.3.1: key_bits is the strength, 128/192/256. */
+static pqcp_mldsa_level_t psa_bits_to_mldsa_level(size_t bits)
 {
-    switch (alg) {
-    case PSA_ALG_ML_DSA_44: return PQCP_MLDSA_44;
-    case PSA_ALG_ML_DSA_65: return PQCP_MLDSA_65;
-    case PSA_ALG_ML_DSA_87: return PQCP_MLDSA_87;
+    switch (bits) {
+    case 128: return PQCP_MLDSA_44;
+    case 192: return PQCP_MLDSA_65;
+    case 256: return PQCP_MLDSA_87;
     default: return 0;
     }
 }
 
-static size_t mldsa_level_to_pk_bits(pqcp_mldsa_level_t level)
+static size_t mldsa_level_to_bits(pqcp_mldsa_level_t level)
 {
     switch (level) {
-    case PQCP_MLDSA_44: return PQCP_MLDSA_44_PK_SIZE * 8;
-    case PQCP_MLDSA_65: return PQCP_MLDSA_65_PK_SIZE * 8;
-    case PQCP_MLDSA_87: return PQCP_MLDSA_87_PK_SIZE * 8;
+    case PQCP_MLDSA_44: return 128;
+    case PQCP_MLDSA_65: return 192;
+    case PQCP_MLDSA_87: return 256;
     default: return 0;
     }
+}
+
+/* Recover the level from the key data length when the caller left key_bits
+ * at 0 on import. */
+static pqcp_mldsa_level_t mldsa_level_from_length(bool key_pair, size_t len)
+{
+    static const pqcp_mldsa_level_t levels[] = {
+        PQCP_MLDSA_44, PQCP_MLDSA_65, PQCP_MLDSA_87
+    };
+
+    for (size_t i = 0; i < sizeof(levels) / sizeof(levels[0]); i++) {
+        size_t want = pqcp_mldsa_pk_size(levels[i]) +
+                      (key_pair ? pqcp_mldsa_sk_size(levels[i]) : 0U);
+        if (want == len) {
+            return levels[i];
+        }
+    }
+    return 0;
+}
+
+/* Pure ML-DSA, hedged. The deterministic variant and HashML-DSA are not
+ * offered by this bridge: pqcp_mldsa_sign is hedged and pqcp_mldsa_sign_hash
+ * signs the digest bytes as a pure message, which is not HashML-DSA. */
+static bool mldsa_alg_can_sign(psa_algorithm_t alg)
+{
+    return alg == PSA_ALG_ML_DSA;
+}
+
+static bool mldsa_alg_can_verify(psa_algorithm_t alg)
+{
+    return (alg == PSA_ALG_ML_DSA) || (alg == PSA_ALG_DETERMINISTIC_ML_DSA);
 }
 
 static bool mldsa_key_type_is_public(psa_key_type_t type)
@@ -90,7 +113,7 @@ static psa_status_t mldsa_validate_attributes(
     }
 
     *type = psa_get_key_type(attributes);
-    resolved_level = psa_alg_to_mldsa_level(psa_get_key_algorithm(attributes));
+    resolved_level = psa_bits_to_mldsa_level(psa_get_key_bits(attributes));
 
     if (resolved_level == 0) {
         return PSA_ERROR_NOT_SUPPORTED;
@@ -194,7 +217,19 @@ psa_status_t pqcp_psa_mldsa_import_key(
 {
     psa_key_type_t type;
     pqcp_mldsa_level_t level;
-    psa_status_t status = mldsa_validate_attributes(attributes, &type, &level);
+    psa_status_t status;
+
+    if ((attributes != NULL) && (psa_get_key_bits(attributes) == 0U)) {
+        type = psa_get_key_type(attributes);
+        if (!mldsa_key_type_is_supported(type)) {
+            return PSA_ERROR_NOT_SUPPORTED;
+        }
+        level = mldsa_level_from_length(mldsa_key_type_is_key_pair(type),
+                                        data_length);
+        status = (level == 0) ? PSA_ERROR_INVALID_ARGUMENT : PSA_SUCCESS;
+    } else {
+        status = mldsa_validate_attributes(attributes, &type, &level);
+    }
 
     if (status != PSA_SUCCESS) {
         return status;
@@ -218,7 +253,7 @@ psa_status_t pqcp_psa_mldsa_import_key(
         
         memcpy(key_buffer, data, pk_size);
         *key_buffer_length = pk_size;
-        *bits = mldsa_level_to_pk_bits(level);
+        *bits = mldsa_level_to_bits(level);
         
     } else if (mldsa_key_type_is_key_pair(type)) {
         size_t total_size = pk_size + sk_size;
@@ -232,7 +267,7 @@ psa_status_t pqcp_psa_mldsa_import_key(
         
         memcpy(key_buffer, data, total_size);
         *key_buffer_length = total_size;
-        *bits = mldsa_level_to_pk_bits(level);
+        *bits = mldsa_level_to_bits(level);
         
     } else {
         return PSA_ERROR_NOT_SUPPORTED;
@@ -308,7 +343,8 @@ psa_status_t pqcp_psa_mldsa_sign_message(
     size_t *signature_length)
 {
     psa_key_type_t type;
-    pqcp_mldsa_level_t level = psa_alg_to_mldsa_level(alg);
+    pqcp_mldsa_level_t level = (attributes != NULL) ?
+        psa_bits_to_mldsa_level(psa_get_key_bits(attributes)) : 0;
 
     if ((attributes == NULL) || (key_buffer == NULL) || (signature == NULL) ||
         (signature_length == NULL) || ((input == NULL) && (input_length != 0U))) {
@@ -320,7 +356,7 @@ psa_status_t pqcp_psa_mldsa_sign_message(
         return PSA_ERROR_NOT_SUPPORTED;
     }
 
-    if (level == 0) {
+    if ((level == 0) || !mldsa_alg_can_sign(alg)) {
         return PSA_ERROR_NOT_SUPPORTED;
     }
 
@@ -363,7 +399,8 @@ psa_status_t pqcp_psa_mldsa_verify_message(
     size_t signature_length)
 {
     psa_key_type_t type;
-    pqcp_mldsa_level_t level = psa_alg_to_mldsa_level(alg);
+    pqcp_mldsa_level_t level = (attributes != NULL) ?
+        psa_bits_to_mldsa_level(psa_get_key_bits(attributes)) : 0;
 
     if ((attributes == NULL) || (key_buffer == NULL) || (signature == NULL) ||
         ((input == NULL) && (input_length != 0U))) {
@@ -375,7 +412,7 @@ psa_status_t pqcp_psa_mldsa_verify_message(
         return PSA_ERROR_NOT_SUPPORTED;
     }
 
-    if (level == 0) {
+    if ((level == 0) || !mldsa_alg_can_verify(alg)) {
         return PSA_ERROR_NOT_SUPPORTED;
     }
 
@@ -411,46 +448,19 @@ psa_status_t pqcp_psa_mldsa_sign_hash(
     size_t signature_size,
     size_t *signature_length)
 {
-    psa_key_type_t type;
-    pqcp_mldsa_level_t level = psa_alg_to_mldsa_level(alg);
-
-    if ((attributes == NULL) || (key_buffer == NULL) || (signature == NULL) ||
-        (signature_length == NULL) || ((hash == NULL) && (hash_length != 0U))) {
-        return PSA_ERROR_INVALID_ARGUMENT;
-    }
-
-    type = psa_get_key_type(attributes);
-    if (!mldsa_key_type_is_key_pair(type)) {
-        return PSA_ERROR_NOT_SUPPORTED;
-    }
-
-    if (level == 0) {
-        return PSA_ERROR_NOT_SUPPORTED;
-    }
-
-    size_t pk_size = pqcp_mldsa_pk_size(level);
-    size_t sig_size = pqcp_mldsa_sig_size(level);
-
-    if (signature_size < sig_size) {
-        return PSA_ERROR_BUFFER_TOO_SMALL;
-    }
-
-    if (key_buffer_size < pk_size + pqcp_mldsa_sk_size(level)) {
-        return PSA_ERROR_INVALID_ARGUMENT;
-    }
-
-    const uint8_t *sk = key_buffer + pk_size;
-
-    psa_status_t status = mldsa_map_operation_status(
-        pqcp_mldsa_sign_hash(level, sk, hash, hash_length,
-                             NULL, 0, NULL, 0, signature));
-    if (status != PSA_SUCCESS) {
-        return status;
-    }
-
-    *signature_length = sig_size;
-
-    return PSA_SUCCESS;
+    /* HashML-DSA (PSA_ALG_HASH_ML_DSA) is not implemented by the backend:
+     * pqcp_mldsa_sign_hash treats the digest as a pure message. Refuse
+     * instead of returning a non-conformant signature. */
+    (void)attributes;
+    (void)key_buffer;
+    (void)key_buffer_size;
+    (void)alg;
+    (void)hash;
+    (void)hash_length;
+    (void)signature;
+    (void)signature_size;
+    (void)signature_length;
+    return PSA_ERROR_NOT_SUPPORTED;
 }
 
 /**
@@ -466,39 +476,18 @@ psa_status_t pqcp_psa_mldsa_verify_hash(
     const uint8_t *signature,
     size_t signature_length)
 {
-    psa_key_type_t type;
-    pqcp_mldsa_level_t level = psa_alg_to_mldsa_level(alg);
-
-    if ((attributes == NULL) || (key_buffer == NULL) || (signature == NULL) ||
-        ((hash == NULL) && (hash_length != 0U))) {
-        return PSA_ERROR_INVALID_ARGUMENT;
-    }
-
-    type = psa_get_key_type(attributes);
-    if (!mldsa_key_type_is_supported(type)) {
-        return PSA_ERROR_NOT_SUPPORTED;
-    }
-
-    if (level == 0) {
-        return PSA_ERROR_NOT_SUPPORTED;
-    }
-
-    size_t pk_size = pqcp_mldsa_pk_size(level);
-    size_t sig_size = pqcp_mldsa_sig_size(level);
-
-    if (signature_length != sig_size) {
-        return PSA_ERROR_INVALID_SIGNATURE;
-    }
-
-    if (key_buffer_size < pk_size) {
-        return PSA_ERROR_INVALID_ARGUMENT;
-    }
-
-    const uint8_t *pk = key_buffer;
-
-    return mldsa_map_operation_status(
-        pqcp_mldsa_verify_hash(level, pk, hash, hash_length,
-                               NULL, 0, NULL, 0, signature));
+    /* HashML-DSA (PSA_ALG_HASH_ML_DSA) is not implemented by the backend:
+     * pqcp_mldsa_verify_hash treats the digest as a pure message. Refuse
+     * instead of returning a non-conformant signature. */
+    (void)attributes;
+    (void)key_buffer;
+    (void)key_buffer_size;
+    (void)alg;
+    (void)hash;
+    (void)hash_length;
+    (void)signature;
+    (void)signature_length;
+    return PSA_ERROR_NOT_SUPPORTED;
 }
 
 #endif /* CONFIG_MBEDTLS_PSA_CRYPTO_C */
