@@ -48,7 +48,7 @@ jobs:
             xz-utils
 
       - name: Install west
-        run: python -m pip install --upgrade west
+        run: python -m pip install --upgrade west jsonschema pyyaml
 
       - name: Initialize Zephyr workspace
         working-directory: ${{ runner.temp }}
@@ -298,7 +298,7 @@ jobs:
             xz-utils
 
       - name: Install west
-        run: python -m pip install --upgrade west
+        run: python -m pip install --upgrade west jsonschema pyyaml
 
       - name: Set up Zephyr workspace
         working-directory: ${{ runner.temp }}
@@ -383,7 +383,7 @@ jobs:
             xz-utils
 
       - name: Install west
-        run: python -m pip install --upgrade west
+        run: python -m pip install --upgrade west jsonschema pyyaml
 
       - name: Set up Zephyr workspace
         working-directory: ${{ runner.temp }}
@@ -496,7 +496,7 @@ jobs:
             xz-utils
 
       - name: Install west
-        run: python -m pip install --upgrade west
+        run: python -m pip install --upgrade west jsonschema pyyaml
 
       - name: Set up Zephyr workspace
         working-directory: ${{ runner.temp }}
@@ -589,7 +589,7 @@ jobs:
             xz-utils
 
       - name: Install west
-        run: python -m pip install --upgrade west
+        run: python -m pip install --upgrade west jsonschema pyyaml
 
       - name: Initialize Zephyr workspace
         working-directory: ${{ runner.temp }}
