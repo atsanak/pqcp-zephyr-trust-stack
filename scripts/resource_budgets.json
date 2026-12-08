@@ -59,36 +59,54 @@
       "profile": "MCU_MINIMAL",
       "sample": "pqcp_basic_kem",
       "description": "Minimal-profile KEM sample footprint on qemu_x86_64.",
-      "status": "estimated_pending_ci_baseline",
-      "status_note": "Envelope is a safe upper bound carried from the previous release; not yet re-measured.",
+      "status": "measured",
       "limits": {
-        "rom": 122880,
-        "ram": 258048
-      }
+        "rom": 159228,
+        "ram": 277781
+      },
+      "measured_rom_bytes": 144752,
+      "measured_ram_bytes": 252528,
+      "measured_on_board": "qemu_x86_64",
+      "measured_sdk": "zephyr-sdk-1.0.1",
+      "measured_toolchain": "x86_64-zephyr-elf-gcc 14.3.0",
+      "measured_at": "2026-12-08",
+      "measured_notes": "Re-measured after the samples moved to the PSA Crypto API, which links TF-PSA-Crypto and the ML-KEM/ML-DSA PSA drivers. Recorded with scripts/run_benchmarks.py --profile-validation --build-only; the same byte counts were reported by the Extended Checks job."
     },
     {
       "board": "nucleo_h743zi",
       "profile": "MCU_MINIMAL",
       "sample": "pqcp_basic_kem",
       "description": "STM32H7 KEM sample build-only envelope for lab validation.",
-      "status": "estimated_pending_ci_baseline",
-      "status_note": "Not covered by scripts/check_resource_budgets.py today. Re-baseline when pqcp_basic_kem is added to the MCU measurement matrix.",
+      "status": "measured",
       "limits": {
-        "rom": 49152,
-        "ram": 110592
-      }
+        "rom": 75073,
+        "ram": 133345
+      },
+      "measured_rom_bytes": 68248,
+      "measured_ram_bytes": 121222,
+      "measured_on_board": "nucleo_h743zi",
+      "measured_sdk": "zephyr-sdk-1.0.1",
+      "measured_toolchain": "arm-zephyr-eabi-gcc 14.3.0",
+      "measured_at": "2026-12-08",
+      "measured_notes": "Re-measured after the samples moved to the PSA Crypto API, which links TF-PSA-Crypto and the ML-KEM/ML-DSA PSA drivers. Recorded with scripts/run_benchmarks.py --profile-validation --build-only; the same byte counts were reported by the Extended Checks job."
     },
     {
       "board": "qemu_x86_64",
       "profile": "GATEWAY",
       "sample": "ztest_primitive",
       "description": "Gateway-profile PSA primitive regression envelope.",
-      "status": "estimated_pending_ci_baseline",
-      "status_note": "Envelope is a safe upper bound carried from the previous release; not yet re-measured.",
+      "status": "measured",
       "limits": {
-        "rom": 204800,
-        "ram": 614400
-      }
+        "rom": 259843,
+        "ram": 597270
+      },
+      "measured_rom_bytes": 236220,
+      "measured_ram_bytes": 542972,
+      "measured_on_board": "qemu_x86_64",
+      "measured_sdk": "zephyr-sdk-1.0.1",
+      "measured_toolchain": "x86_64-zephyr-elf-gcc 14.3.0",
+      "measured_at": "2026-12-08",
+      "measured_notes": "Re-measured after the samples moved to the PSA Crypto API, which links TF-PSA-Crypto and the ML-KEM/ML-DSA PSA drivers. Recorded with scripts/run_benchmarks.py --profile-validation --build-only; the same byte counts were reported by the Extended Checks job."
     },
     {
       "board": "qemu_x86_64",
@@ -125,12 +143,18 @@
       "profile": "NATIVE_LAB",
       "sample": "pqcp_basic_sig",
       "description": "Native-lab signature sample envelope on qemu_x86_64.",
-      "status": "estimated_pending_ci_baseline",
-      "status_note": "Envelope is a safe upper bound carried from the previous release; not yet re-measured.",
+      "status": "measured",
       "limits": {
-        "rom": 139264,
-        "ram": 335872
-      }
+        "rom": 193161,
+        "ram": 360994
+      },
+      "measured_rom_bytes": 175600,
+      "measured_ram_bytes": 328176,
+      "measured_on_board": "qemu_x86_64",
+      "measured_sdk": "zephyr-sdk-1.0.1",
+      "measured_toolchain": "x86_64-zephyr-elf-gcc 14.3.0",
+      "measured_at": "2026-12-08",
+      "measured_notes": "Re-measured after the samples moved to the PSA Crypto API, which links TF-PSA-Crypto and the ML-KEM/ML-DSA PSA drivers. Recorded with scripts/run_benchmarks.py --profile-validation --build-only; the same byte counts were reported by the Extended Checks job."
     },
     {
       "board": "qemu_x86_64",
@@ -161,12 +185,18 @@
       "profile": "NATIVE_LAB",
       "sample": "pqcp_kat_deterministic",
       "description": "Native-lab deterministic KAT sample envelope on qemu_x86_64.",
-      "status": "estimated_pending_ci_baseline",
-      "status_note": "Envelope is a safe upper bound carried from the previous release; not yet re-measured.",
+      "status": "measured",
       "limits": {
-        "rom": 159744,
-        "ram": 360448
-      }
+        "rom": 181685,
+        "ram": 349950
+      },
+      "measured_rom_bytes": 165168,
+      "measured_ram_bytes": 318136,
+      "measured_on_board": "qemu_x86_64",
+      "measured_sdk": "zephyr-sdk-1.0.1",
+      "measured_toolchain": "x86_64-zephyr-elf-gcc 14.3.0",
+      "measured_at": "2026-12-08",
+      "measured_notes": "Re-measured after the samples moved to the PSA Crypto API, which links TF-PSA-Crypto and the ML-KEM/ML-DSA PSA drivers. Recorded with scripts/run_benchmarks.py --profile-validation --build-only; the same byte counts were reported by the Extended Checks job."
     },
     {
       "run_id": "nucleo_h743zi__mcu_minimal__pqcp_bench_protocol",
