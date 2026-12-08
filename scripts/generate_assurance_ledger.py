@@ -48,7 +48,7 @@ from verify_kat_provenance import (  # noqa: E402
 )
 
 LEDGER_SCHEMA_VERSION = 7
-SUPPORTED_CLAIMS_SCHEMA_VERSIONS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25)
+SUPPORTED_CLAIMS_SCHEMA_VERSIONS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26)
 DEFAULT_CLAIMS = SCRIPT_DIR / "assurance_claims.json"
 DEFAULT_NEGATIVE_SCENARIOS = SCRIPT_DIR / "acvp_negative_scenarios.json"
 
@@ -2751,6 +2751,138 @@ def evaluate_ct_study(
         details=details)
 
 
+def evaluate_transcript_patterns(
+    spec: dict[str, Any], *, transcript_manifest: Path, step: str, script: str,
+    patterns: list[tuple[str, str]], check=None,
+) -> dict[str, object]:
+    """Bind a claim to one release-check step: every (label, regex) in
+    patterns must match the step's transcript; check(matches) may add a
+    numeric condition and returns an error string or None."""
+    validators = [script]
+    commands = [f"python3 {script}"]
+    artifacts = [artifact(transcript_manifest, label="release-check transcript manifest")]
+    path, sha, body = _read_named_transcript(transcript_manifest, step)
+    if path is None or not body:
+        return fail_claim(spec, reason=f"{step} transcript missing or empty",
+                          validators=validators, evidence_artifacts=artifacts,
+                          commands=commands)
+    evidence = artifact(path, label=f"{step} transcript")
+    artifacts.append(evidence)
+    if sha != evidence["sha256"]:
+        return fail_claim(spec, reason=f"{step} transcript digest mismatch",
+                          validators=validators, evidence_artifacts=artifacts,
+                          commands=commands)
+    matches: dict[str, list] = {}
+    for label, regex in patterns:
+        found = re.findall(regex, body, re.M)
+        if not found:
+            return fail_claim(spec, reason=f"{step}: no '{label}' result",
+                              validators=validators, evidence_artifacts=artifacts,
+                              commands=commands)
+        matches[label] = found
+    error = check(matches) if check else None
+    details = {k: v[:6] for k, v in matches.items()}
+    details["is_smoke_test_only"] = True
+    if error:
+        return fail_claim(spec, reason=error, validators=validators,
+                          evidence_artifacts=artifacts, commands=commands,
+                          details=details)
+    return pass_claim(spec, validators=validators, evidence_artifacts=artifacts,
+                      commands=commands, details=details)
+
+
+def _psa_host_check(m: dict) -> str | None:
+    if int(m["mlkem"][0]) < 72:
+        return "fewer ML-KEM PSA checks than the 72 the suite defines"
+    if int(m["suite"][0]) < 16:
+        return "TF-PSA-Crypto ML-KEM suite ran fewer than 16 cases"
+    return None
+
+
+def _psa_diff_check(m: dict) -> str | None:
+    total, pk, sig, cross = (int(x) for x in m["differential"][0])
+    if total < 32 or not (pk == sig == cross == total):
+        return f"differential not fully equal: {m['differential'][0]}"
+    return None
+
+
+PSA_OPTS = {"default", "speed", "debug"}
+
+
+def _psa_ct_check(m: dict) -> str | None:
+    seen = {opt for opt, regions in m["trace"] if regions == "48"}
+    return None if seen == PSA_OPTS else f"PASS at 48 regions only for {sorted(seen)}"
+
+
+def _psa_residue_check(m: dict) -> str | None:
+    clean = {opt for opt, with_words, hits in m["residue"]
+             if with_words == "0" and hits == "0"}
+    return None if clean == PSA_OPTS else (
+        f"secret key words left after psa_decapsulate; clean only at {sorted(clean)}")
+
+
+def _psa_fault_check(m: dict) -> str | None:
+    sites, kem, sig, ok, total = (int(x) for x in m["campaign"][0])
+    if sites == 0 or ok != total or total == 0:
+        return "fault campaign not calibrated or empty"
+    if kem != 0:
+        return f"{kem} ML-KEM Fujisaki-Okamoto bypass site(s) in the PSA path"
+    return None
+
+
+def psa_claim_evaluators(transcript_manifest: Path) -> dict:
+    """Evaluators for the PSA-path claims (schema 26)."""
+    return {
+        "psa.mlkem_driver_acvp": lambda spec: evaluate_transcript_patterns(
+            spec, transcript_manifest=transcript_manifest, step="psa host tests",
+            script="scripts/run_psa_host_tests.py",
+            patterns=[("mlkem", r"^PSA ML-KEM host tests: (\d+) passed, 0 failed$"),
+                      ("suite", r"^suite test_suite_psa_crypto_mlkem: 0 of (\d+) cases failed$"),
+                      ("hook", r"^PASS: release build has no test hook$"),
+                      ("overall", r"^psa host: PASS$")],
+            check=_psa_host_check,
+        ),
+        "psa.mldsa_differential": lambda spec: evaluate_transcript_patterns(
+            spec, transcript_manifest=transcript_manifest, step="psa host tests",
+            script="scripts/run_psa_host_tests.py",
+            patterns=[("differential", r"^ML-DSA-87 differential vs TF-PSA-Crypto: (\d+) cases, "
+                                       r"(\d+) public keys equal, (\d+) signatures equal, "
+                                       r"(\d+) cross-verified$"),
+                      ("mldsa", r"^PSA ML-DSA host tests: (\d+) passed, 0 failed$")],
+            check=_psa_diff_check,
+        ),
+        "psa.ct_trace_dispatch": lambda spec: evaluate_transcript_patterns(
+            spec, transcript_manifest=transcript_manifest, step="ct trace psa",
+            script="scripts/run_ct_trace_checks.py",
+            patterns=[("trace", r"^PQCP_CT_TRACE PASS alg=MLKEM-768-PSA opt=(\w+) "
+                                r"regions=(\d+) groups=8 channels=pc,addr,line,div distinct=1 ")],
+            check=_psa_ct_check,
+        ),
+        "psa.residue_decapsulate": lambda spec: evaluate_transcript_patterns(
+            spec, transcript_manifest=transcript_manifest, step="ct trace psa",
+            script="scripts/run_ct_trace_checks.py",
+            patterns=[("residue", r"^PQCP_CT_TRACE_RESIDUE_KEY alg=MLKEM-768-PSA "
+                                  r"target=x86_64 opt=(\w+) regions=48 "
+                                  r"regions_with_key_words=(\d+) key_word_hits=(\d+) ")],
+            check=_psa_residue_check,
+        ),
+        "psa.fault_dispatch": lambda spec: evaluate_transcript_patterns(
+            spec, transcript_manifest=transcript_manifest, step="fault campaign psa",
+            script="scripts/run_fault_campaign.py",
+            patterns=[("campaign", r"^PQCP_FAULT_CAMPAIGN variant=plain sites=(\d+) "
+                                   r"kem_fo_bypass=(\d+) sig_verify_bypass=(\d+) .*"
+                                   r"controls_ok=(\d+)/(\d+) ")],
+            check=_psa_fault_check,
+        ),
+        "psa.app_interface_only": lambda spec: evaluate_transcript_patterns(
+            spec, transcript_manifest=transcript_manifest, step="app crypto interface",
+            script="scripts/check_app_crypto_interface.py",
+            patterns=[("samples", r"^samples using the backend API: 0 "),
+                      ("overall", r"^app crypto interface: PASS$")],
+        ),
+    }
+
+
 def evaluate_fault_campaign_boot_selftest(
     spec: dict[str, Any], *, transcript_manifest: Path
 ) -> dict[str, object]:
@@ -3822,6 +3954,7 @@ def build_claim_evaluators(args: argparse.Namespace, version: str) -> dict[str, 
         "security.ct_static_dynamic_agreement": lambda spec: evaluate_ct_study(
             spec, transcript_manifest=transcript_manifest,
         ),
+        **psa_claim_evaluators(transcript_manifest),
         "security.ct_compiler_invariance": lambda spec: evaluate_ct_study(
             spec, transcript_manifest=transcript_manifest, matrix=True,
         ),

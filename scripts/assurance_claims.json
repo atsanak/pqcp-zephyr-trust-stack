@@ -1,5 +1,5 @@
 {
-  "schema_version": 25,
+  "schema_version": 26,
   "claims": [
     {
       "id": "release.version_consistency",
@@ -501,6 +501,48 @@
       "claim": "The sampled ML-KEM-768 decapsulation relation holds in the runnable cells of a two-board GCC and Clang matrix. Every successful cell verifies the intended compile options, observes all 48 regions, agrees on the workload output digest and passes its relational channels and the applicable documented Cortex-M3 latency model. The matched GCC link-time optimisation comparison has no additional source-attributed secret-varying site. Clang build failures remain explicit in the transcript. The evidence covers the tested configurations under QEMU and does not extend to hardware timing or to unbuilt cells.",
       "required": true,
       "schema_version_added": 25
+    },
+    {
+      "id": "psa.mlkem_driver_acvp",
+      "category": "psa",
+      "claim": "On the host, with the TF-PSA-Crypto patch series applied, ML-KEM through the PSA API passes the driver's PSA-level tests, the ACVP keyGen and encapsulation vectors (encapsulation through psa_encapsulate with test-only fixed coins), the TF-PSA-Crypto suite added by the series, and a build without test hooks carries no test-only symbol. Host evidence only.",
+      "required": true,
+      "schema_version_added": 26
+    },
+    {
+      "id": "psa.mldsa_differential",
+      "category": "psa",
+      "claim": "For at least 32 seeds and message lengths, ML-DSA-87 through the PQCP driver and psa_sign_message gives public keys and deterministic signatures byte-identical to TF-PSA-Crypto's own mldsa-native build, each side verifies the other's signatures and both reject a modified one. Host evidence for ML-DSA-87 only, the one parameter set TF-PSA-Crypto builds.",
+      "required": true,
+      "schema_version_added": 26
+    },
+    {
+      "id": "psa.ct_trace_dispatch",
+      "category": "psa",
+      "claim": "For a fixed ML-KEM-768 key, psa_decapsulate leaves an identical trace for every valid or corrupted ciphertext on the pc, data-address, cache-line and division channels at -Os, -O2 and -Og, covering the TF-PSA-Crypto core, key slot, policy check, dispatch and the PQCP driver. QEMU x86_64 TCG model, not hardware timing.",
+      "required": true,
+      "schema_version_added": 26
+    },
+    {
+      "id": "psa.residue_decapsulate",
+      "category": "psa",
+      "claim": "After psa_decapsulate returns, no word of the secret parts of the expanded ML-KEM-768 decapsulation key (dk_pke and z), which the driver re-derives from the stored seed, is left in the memory the trace plugin scans, at -Os, -O2 and -Og. QEMU x86_64 only.",
+      "required": true,
+      "schema_version_added": 26
+    },
+    {
+      "id": "psa.fault_dispatch",
+      "category": "psa",
+      "claim": "A calibrated single-instruction fault campaign over the PSA core and PQCP driver wrapper functions finds no ML-KEM Fujisaki-Okamoto bypass. ML-DSA verification bypass sites are counted and reported, not claimed absent. Permanent skip and inverted-branch faults at boot under QEMU x86_64.",
+      "required": true,
+      "schema_version_added": 26
+    },
+    {
+      "id": "psa.app_interface_only",
+      "category": "psa",
+      "claim": "Every sample reaches ML-KEM and ML-DSA through the PSA Crypto API only; no sample calls the backend pqcp_mlkem_* or pqcp_mldsa_* functions, and the remaining backend calls in the runtime and experimental layers may only decrease.",
+      "required": true,
+      "schema_version_added": 26
     }
   ]
 }
