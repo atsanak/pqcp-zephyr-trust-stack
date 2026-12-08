@@ -940,8 +940,21 @@ if(CONFIG_PQCP_PSA_DRIVER)
     zephyr_library_named(pqcp_psa_driver)
     zephyr_library_include_directories(${PQCP_SRC}/internal)
     
+    # TF-PSA-Crypto's dispatch code includes the driver headers and the
+    # driver config header, so those go on the global include path.
+    zephyr_include_directories(${CMAKE_CURRENT_LIST_DIR}/drivers/psa/zephyr)
+
     if(CONFIG_PQCP_PSA_DRIVER_MLDSA)
-        zephyr_library_sources(${PQCP_SRC}/crypto/psa_mldsa_driver.c)
+        set(PQCP_MLDSA_PSA_DIR ${CMAKE_CURRENT_LIST_DIR}/drivers/psa/pqcp_mldsa)
+        zephyr_include_directories(
+            ${PQCP_MLDSA_PSA_DIR}/psa_driver_api/include
+            ${PQCP_MLDSA_PSA_DIR}/zephyr)
+        zephyr_library_include_directories(
+            ${PQCP_MLDSA_PSA_DIR}/low_level_driver/include
+            ${MLDSA_NATIVE_DIR}/mldsa)
+        zephyr_library_sources(
+            ${PQCP_SRC}/crypto/psa_mldsa_driver.c
+            ${PQCP_MLDSA_PSA_DIR}/low_level_driver/src/pqcp_mldsa_native.c)
     endif()
     
     if(CONFIG_PQCP_PSA_DRIVER_MLKEM)

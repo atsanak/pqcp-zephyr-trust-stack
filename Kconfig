@@ -1241,12 +1241,17 @@ config PQCP_PSA_DRIVER
 if PQCP_PSA_DRIVER
 
 config PQCP_PSA_DRIVER_MLDSA
-	bool "ML-DSA PSA driver"
-	default y
-	depends on PQCP_MLDSA
+	bool "ML-DSA PSA driver (needs the TF-PSA-Crypto patch series)"
+	depends on PQCP_MLDSA && MBEDTLS_PSA_CRYPTO_C
 	help
-	  Enable PSA Crypto driver for ML-DSA operations including
-	  key generation, signing, and verification.
+	  Transparent PSA Crypto driver for ML-DSA (FIPS 204), in
+	  drivers/psa/pqcp_mldsa. Applications use psa_sign_message() and
+	  psa_verify_message() with PSA_ALG_ML_DSA or
+	  PSA_ALG_DETERMINISTIC_ML_DSA, and psa_sign_hash() / psa_verify_hash()
+	  with PSA_ALG_HASH_ML_DSA(hash). key_bits is 128, 192 or 256.
+
+	  Needs the patch series in zephyr/patches: run "west patch apply".
+	  It bridges Zephyr until TF-PSA-Crypto exposes its own ML-DSA.
 
 config PQCP_PSA_DRIVER_MLKEM
 	bool "ML-KEM PSA driver (needs the TF-PSA-Crypto patch series)"
@@ -1272,7 +1277,7 @@ endif # PQCP_PSA_DRIVER
 
 config TF_PSA_CRYPTO_DRIVER_CONFIG_FILE
 	string
-	default "pqcp_mlkem_driver_config.h" if PQCP_PSA_DRIVER_MLKEM
+	default "pqcp_psa_driver_config.h" if PQCP_PSA_DRIVER_MLKEM || PQCP_PSA_DRIVER_MLDSA
 endmenu
 
 # =============================================================================

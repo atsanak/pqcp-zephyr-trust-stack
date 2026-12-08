@@ -335,195 +335,110 @@ ZTEST(pqcp_primitive, test_psa_mlkem_seed_export)
 #endif /* CONFIG_PQCP_PSA_DRIVER_MLKEM */
 
 #ifdef CONFIG_PQCP_PSA_DRIVER_MLDSA
-
 #include <psa/crypto.h>
 
-/* Declare PSA driver functions */
-extern psa_status_t pqcp_psa_mldsa_generate_key(
-    const psa_key_attributes_t *attributes,
-    uint8_t *key_buffer, size_t key_buffer_size, size_t *key_buffer_length);
+/*
+ * ML-DSA through the PSA Crypto API only (drivers/psa/pqcp_mldsa).
+ */
 
-extern psa_status_t pqcp_psa_mldsa_sign_message(
-    const psa_key_attributes_t *attributes,
-    const uint8_t *key_buffer, size_t key_buffer_size,
-    psa_algorithm_t alg,
-    const uint8_t *input, size_t input_length,
-    uint8_t *signature, size_t signature_size, size_t *signature_length);
+static uint8_t psa_signature[PSA_SIGNATURE_MAX_SIZE];
+static uint8_t psa_sig_pk[PSA_EXPORT_PUBLIC_KEY_MAX_SIZE];
 
-extern psa_status_t pqcp_psa_mldsa_verify_message(
-    const psa_key_attributes_t *attributes,
-    const uint8_t *key_buffer, size_t key_buffer_size,
-    psa_algorithm_t alg,
-    const uint8_t *input, size_t input_length,
-    const uint8_t *signature, size_t signature_length);
-
-/* Provisional PSA algorithm IDs */
-#include <pqcp_zephyr/psa_pqc_ids.h>
-
-static uint8_t psa_sig_key_buffer[PQCP_MLDSA_PK_SIZE_MAX + PQCP_MLDSA_SK_SIZE_MAX];
-static uint8_t psa_signature[PQCP_MLDSA_SIG_SIZE_MAX];
-static const uint8_t psa_test_msg[] = "PSA test message for ML-DSA";
-
-ZTEST(pqcp_primitive, test_psa_mldsa_keygen)
+static psa_key_id_t mldsa_psa_key(size_t bits, psa_algorithm_t alg,
+                                  psa_key_usage_t usage)
 {
-    psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
-    size_t key_length;
-    
-    psa_set_key_algorithm(&attributes, PSA_ALG_ML_DSA);
-    psa_set_key_type(&attributes, PSA_KEY_TYPE_ML_DSA_KEY_PAIR);
-    psa_set_key_bits(&attributes, 192);
-    
-    psa_status_t status = pqcp_psa_mldsa_generate_key(
-        &attributes, psa_sig_key_buffer, sizeof(psa_sig_key_buffer), &key_length);
-    
-    zassert_equal(status, PSA_SUCCESS, "PSA ML-DSA keygen failed: %d", status);
-    
-    size_t expected = pqcp_mldsa_pk_size(PQCP_MLDSA_65) + 
-                      pqcp_mldsa_sk_size(PQCP_MLDSA_65);
-    zassert_equal(key_length, expected, "Key length mismatch");
+    psa_key_attributes_t a = PSA_KEY_ATTRIBUTES_INIT;
+    psa_key_id_t id = 0;
+
+    psa_set_key_type(&a, PSA_KEY_TYPE_ML_DSA_KEY_PAIR);
+    psa_set_key_bits(&a, bits);
+    psa_set_key_algorithm(&a, alg);
+    psa_set_key_usage_flags(&a, usage);
+    zassert_equal(psa_generate_key(&a, &id), PSA_SUCCESS, "generate %zu", bits);
+    return id;
 }
 
 ZTEST(pqcp_primitive, test_psa_mldsa_sign_verify)
 {
-    psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
-    size_t key_length, sig_length;
-    
-    psa_set_key_algorithm(&attributes, PSA_ALG_ML_DSA);
-    psa_set_key_type(&attributes, PSA_KEY_TYPE_ML_DSA_KEY_PAIR);
-    psa_set_key_bits(&attributes, 192);
-    
-    /* Generate keypair */
-    psa_status_t status = pqcp_psa_mldsa_generate_key(
-        &attributes, psa_sig_key_buffer, sizeof(psa_sig_key_buffer), &key_length);
-    zassert_equal(status, PSA_SUCCESS);
-    
-    /* Sign */
-    status = pqcp_psa_mldsa_sign_message(
-        &attributes, psa_sig_key_buffer, key_length, PSA_ALG_ML_DSA,
-        psa_test_msg, sizeof(psa_test_msg) - 1,
-        psa_signature, sizeof(psa_signature), &sig_length);
-    zassert_equal(status, PSA_SUCCESS, "PSA sign failed: %d", status);
-    zassert_equal(sig_length, pqcp_mldsa_sig_size(PQCP_MLDSA_65));
-    
-    /* Verify */
-    status = pqcp_psa_mldsa_verify_message(
-        &attributes, psa_sig_key_buffer, key_length, PSA_ALG_ML_DSA,
-        psa_test_msg, sizeof(psa_test_msg) - 1,
-        psa_signature, sig_length);
-    zassert_equal(status, PSA_SUCCESS, "PSA verify failed: %d", status);
+    static const size_t bits[] = { 128, 192, 256 };
+    static const uint8_t msg[] = "PSA ML-DSA on Zephyr";
+
+    for (size_t i = 0; i < ARRAY_SIZE(bits); i++) {
+        psa_key_id_t key = mldsa_psa_key(bits[i], PSA_ALG_ML_DSA,
+                                         PSA_KEY_USAGE_SIGN_MESSAGE |
+                                         PSA_KEY_USAGE_VERIFY_MESSAGE);
+        size_t sig_len = 0;
+
+        zassert_equal(psa_sign_message(key, PSA_ALG_ML_DSA, msg, sizeof(msg),
+                                       psa_signature, sizeof(psa_signature),
+                                       &sig_len), PSA_SUCCESS);
+        zassert_equal(sig_len, PSA_SIGN_OUTPUT_SIZE(PSA_KEY_TYPE_ML_DSA_KEY_PAIR,
+                                                    bits[i], PSA_ALG_ML_DSA));
+        zassert_equal(psa_verify_message(key, PSA_ALG_ML_DSA, msg, sizeof(msg),
+                                         psa_signature, sig_len), PSA_SUCCESS);
+        psa_signature[11] ^= 1;
+        zassert_equal(psa_verify_message(key, PSA_ALG_ML_DSA, msg, sizeof(msg),
+                                         psa_signature, sig_len),
+                      PSA_ERROR_INVALID_SIGNATURE, "modified signature accepted");
+        zassert_equal(psa_destroy_key(key), PSA_SUCCESS);
+    }
 }
 
-ZTEST(pqcp_primitive, test_psa_mldsa_verify_bad_sig)
+ZTEST(pqcp_primitive, test_psa_mldsa_public_key_verify)
 {
-    psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
-    size_t key_length, sig_length;
-    
-    psa_set_key_algorithm(&attributes, PSA_ALG_ML_DSA);
-    psa_set_key_type(&attributes, PSA_KEY_TYPE_ML_DSA_KEY_PAIR);
-    psa_set_key_bits(&attributes, 192);
-    
-    /* Generate and sign */
-    psa_status_t status = pqcp_psa_mldsa_generate_key(
-        &attributes, psa_sig_key_buffer, sizeof(psa_sig_key_buffer), &key_length);
-    zassert_equal(status, PSA_SUCCESS);
-    
-    status = pqcp_psa_mldsa_sign_message(
-        &attributes, psa_sig_key_buffer, key_length, PSA_ALG_ML_DSA,
-        psa_test_msg, sizeof(psa_test_msg) - 1,
-        psa_signature, sizeof(psa_signature), &sig_length);
-    zassert_equal(status, PSA_SUCCESS);
-    
-    /* Corrupt signature */
-    psa_signature[0] ^= 0xFF;
-    
-    /* Verify should fail */
-    status = pqcp_psa_mldsa_verify_message(
-        &attributes, psa_sig_key_buffer, key_length, PSA_ALG_ML_DSA,
-        psa_test_msg, sizeof(psa_test_msg) - 1,
-        psa_signature, sig_length);
-    zassert_equal(status, PSA_ERROR_INVALID_SIGNATURE,
-                  "Bad signature should fail verification");
+    static const uint8_t msg[] = "verify with an imported public key";
+    psa_key_attributes_t a = PSA_KEY_ATTRIBUTES_INIT;
+    psa_key_id_t pair = mldsa_psa_key(192, PSA_ALG_DETERMINISTIC_ML_DSA,
+                                      PSA_KEY_USAGE_SIGN_MESSAGE);
+    psa_key_id_t pub = 0;
+    size_t sig_len = 0, pk_len = 0, sig2_len = 0;
+    static uint8_t sig2[PSA_SIGNATURE_MAX_SIZE];
+
+    zassert_equal(psa_sign_message(pair, PSA_ALG_DETERMINISTIC_ML_DSA, msg, sizeof(msg),
+                                   psa_signature, sizeof(psa_signature), &sig_len),
+                  PSA_SUCCESS);
+    zassert_equal(psa_sign_message(pair, PSA_ALG_DETERMINISTIC_ML_DSA, msg, sizeof(msg),
+                                   sig2, sizeof(sig2), &sig2_len), PSA_SUCCESS);
+    zassert_mem_equal(psa_signature, sig2, sig_len, "deterministic ML-DSA differs");
+    zassert_equal(psa_export_public_key(pair, psa_sig_pk, sizeof(psa_sig_pk), &pk_len),
+                  PSA_SUCCESS);
+    psa_set_key_type(&a, PSA_KEY_TYPE_ML_DSA_PUBLIC_KEY);
+    psa_set_key_algorithm(&a, PSA_ALG_DETERMINISTIC_ML_DSA);
+    psa_set_key_usage_flags(&a, PSA_KEY_USAGE_VERIFY_MESSAGE);
+    zassert_equal(psa_import_key(&a, psa_sig_pk, pk_len, &pub), PSA_SUCCESS);
+    zassert_equal(psa_verify_message(pub, PSA_ALG_DETERMINISTIC_ML_DSA, msg, sizeof(msg),
+                                     psa_signature, sig_len), PSA_SUCCESS);
+    psa_destroy_key(pub);
+    psa_destroy_key(pair);
 }
 
-ZTEST(pqcp_primitive, test_psa_mldsa_keygen_wrong_key_type)
+ZTEST(pqcp_primitive, test_psa_mldsa_hash_ml_dsa)
 {
-    psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
-    size_t key_length = 0U;
-
-    psa_set_key_algorithm(&attributes, PSA_ALG_ML_DSA);
-    psa_set_key_type(&attributes, PSA_KEY_TYPE_ML_DSA_PUBLIC_KEY);
-    psa_set_key_bits(&attributes, 192);
-
-    psa_status_t status = pqcp_psa_mldsa_generate_key(
-        &attributes, psa_sig_key_buffer, sizeof(psa_sig_key_buffer), &key_length);
-
-    zassert_equal(status, PSA_ERROR_NOT_SUPPORTED,
-                  "Public-key generation should be rejected");
-}
-
-ZTEST(pqcp_primitive, test_psa_mldsa_sign_rejects_bad_inputs)
-{
-    psa_key_attributes_t keypair_attrs = PSA_KEY_ATTRIBUTES_INIT;
-    psa_key_attributes_t public_attrs = PSA_KEY_ATTRIBUTES_INIT;
-    uint8_t short_signature[64];
-    size_t key_length = 0U;
-    size_t sig_length = 0U;
-
-    psa_set_key_algorithm(&keypair_attrs, PSA_ALG_ML_DSA);
-    psa_set_key_type(&keypair_attrs, PSA_KEY_TYPE_ML_DSA_KEY_PAIR);
-    psa_set_key_bits(&keypair_attrs, 192);
-    psa_set_key_algorithm(&public_attrs, PSA_ALG_ML_DSA);
-    psa_set_key_type(&public_attrs, PSA_KEY_TYPE_ML_DSA_PUBLIC_KEY);
-    psa_set_key_bits(&public_attrs, 192);
-
-    psa_status_t status = pqcp_psa_mldsa_generate_key(
-        &keypair_attrs, psa_sig_key_buffer, sizeof(psa_sig_key_buffer), &key_length);
-    zassert_equal(status, PSA_SUCCESS);
-
-    status = pqcp_psa_mldsa_sign_message(
-        &keypair_attrs, psa_sig_key_buffer, key_length, PSA_ALG_ML_DSA,
-        psa_test_msg, sizeof(psa_test_msg) - 1,
-        short_signature, sizeof(short_signature), &sig_length);
-    zassert_equal(status, PSA_ERROR_BUFFER_TOO_SMALL,
-                  "Short signature buffer should be rejected");
-
-    status = pqcp_psa_mldsa_sign_message(
-        &public_attrs, psa_sig_key_buffer, key_length, PSA_ALG_ML_DSA,
-        psa_test_msg, sizeof(psa_test_msg) - 1,
-        psa_signature, sizeof(psa_signature), &sig_length);
-    zassert_equal(status, PSA_ERROR_NOT_SUPPORTED,
-                  "Signing with a public-key attribute should be rejected");
-
-    status = pqcp_psa_mldsa_sign_message(
-        &keypair_attrs, NULL, key_length, PSA_ALG_ML_DSA,
-        psa_test_msg, sizeof(psa_test_msg) - 1,
-        psa_signature, sizeof(psa_signature), &sig_length);
-    zassert_equal(status, PSA_ERROR_INVALID_ARGUMENT,
-                  "NULL key buffer should be rejected");
-}
-
-extern psa_status_t pqcp_psa_mldsa_sign_hash(
-    const psa_key_attributes_t *attributes, const uint8_t *key_buffer,
-    size_t key_buffer_size, psa_algorithm_t alg, const uint8_t *hash,
-    size_t hash_length, uint8_t *signature, size_t signature_size,
-    size_t *signature_length);
-
-ZTEST(pqcp_primitive, test_psa_mldsa_sign_hash_refuses_non_hashml)
-{
-    psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
-    uint8_t digest[32] = {0};
+    const psa_algorithm_t alg = PSA_ALG_HASH_ML_DSA(PSA_ALG_SHA_256);
+    static const uint8_t msg[] = "HashML-DSA on Zephyr";
+    psa_key_id_t key = mldsa_psa_key(128, alg, PSA_KEY_USAGE_SIGN_MESSAGE |
+                                     PSA_KEY_USAGE_VERIFY_MESSAGE);
     size_t sig_len = 0;
 
-    psa_set_key_algorithm(&attributes, PSA_ALG_HASH_ML_DSA(PSA_ALG_SHA_256));
-    psa_set_key_type(&attributes, PSA_KEY_TYPE_ML_DSA_KEY_PAIR);
-    psa_set_key_bits(&attributes, 192);
+    zassert_equal(psa_sign_message(key, alg, msg, sizeof(msg), psa_signature,
+                                   sizeof(psa_signature), &sig_len), PSA_SUCCESS);
+    zassert_equal(psa_verify_message(key, alg, msg, sizeof(msg), psa_signature,
+                                     sig_len), PSA_SUCCESS);
+    psa_destroy_key(key);
+}
 
-    psa_status_t status = pqcp_psa_mldsa_sign_hash(
-        &attributes, psa_sig_key_buffer, sizeof(psa_sig_key_buffer),
-        PSA_ALG_HASH_ML_DSA(PSA_ALG_SHA_256), digest, sizeof(digest),
-        psa_signature, sizeof(psa_signature), &sig_len);
-    zassert_equal(status, PSA_ERROR_NOT_SUPPORTED,
-                  "pure-over-digest must not be offered as HashML-DSA");
+ZTEST(pqcp_primitive, test_psa_mldsa_policy)
+{
+    psa_key_id_t key = mldsa_psa_key(128, PSA_ALG_ML_DSA, PSA_KEY_USAGE_VERIFY_MESSAGE);
+    size_t sig_len = 0;
+
+    zassert_equal(psa_sign_message(key, PSA_ALG_ML_DSA, psa_sig_pk, 1, psa_signature,
+                                   sizeof(psa_signature), &sig_len),
+                  PSA_ERROR_NOT_PERMITTED);
+    zassert_equal(psa_sign_hash(key, PSA_ALG_ML_DSA, psa_sig_pk, 32, psa_signature,
+                                sizeof(psa_signature), &sig_len),
+                  PSA_ERROR_INVALID_ARGUMENT, "pure ML-DSA is message-only");
+    psa_destroy_key(key);
 }
 
 #endif /* CONFIG_PQCP_PSA_DRIVER_MLDSA */
