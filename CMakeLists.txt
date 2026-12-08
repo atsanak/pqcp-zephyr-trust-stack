@@ -945,7 +945,23 @@ if(CONFIG_PQCP_PSA_DRIVER)
     endif()
     
     if(CONFIG_PQCP_PSA_DRIVER_MLKEM)
-        zephyr_library_sources(${PQCP_SRC}/crypto/psa_mlkem_driver.c)
+        # Upstream-shaped ML-KEM driver (drivers/psa/pqcp_mlkem). Its headers
+        # go on the global include path because TF-PSA-Crypto's dispatch code
+        # includes pqcp_mlkem_psa_driver.h and the driver config header.
+        set(PQCP_MLKEM_PSA_DIR ${CMAKE_CURRENT_LIST_DIR}/drivers/psa/pqcp_mlkem)
+        zephyr_include_directories(
+            ${PQCP_MLKEM_PSA_DIR}/psa_driver_api/include
+            ${PQCP_MLKEM_PSA_DIR}/zephyr)
+        zephyr_library_include_directories(
+            ${PQCP_MLKEM_PSA_DIR}/low_level_driver/include
+            ${MLKEM_NATIVE_DIR}/mlkem)
+        zephyr_library_sources(
+            ${PQCP_SRC}/crypto/psa_mlkem_driver.c
+            ${PQCP_MLKEM_PSA_DIR}/low_level_driver/src/pqcp_mlkem_native.c)
+        if(CONFIG_PQCP_PSA_MLKEM_TEST_HOOKS)
+            zephyr_library_compile_definitions(PQCP_MLKEM_PSA_TEST_HOOKS)
+            zephyr_compile_definitions(PQCP_MLKEM_PSA_TEST_HOOKS)
+        endif()
     endif()
     
     zephyr_library_link_libraries(pqcp_common)

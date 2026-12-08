@@ -1249,14 +1249,30 @@ config PQCP_PSA_DRIVER_MLDSA
 	  key generation, signing, and verification.
 
 config PQCP_PSA_DRIVER_MLKEM
-	bool "ML-KEM PSA driver"
-	default y
-	depends on PQCP_MLKEM
+	bool "ML-KEM PSA driver (needs the TF-PSA-Crypto patch series)"
+	depends on PQCP_MLKEM && MBEDTLS_PSA_CRYPTO_C
 	help
-	  Enable PSA Crypto driver for ML-KEM operations including
-	  key generation, encapsulation, and decapsulation.
+	  Transparent PSA Crypto driver for ML-KEM (FIPS 203), in
+	  drivers/psa/pqcp_mlkem. Applications use psa_generate_key(),
+	  psa_import_key(), psa_export_public_key(), psa_encapsulate() and
+	  psa_decapsulate() with PSA_ALG_ML_KEM and key_bits 512/768/1024.
+
+	  TF-PSA-Crypto 1.1.1 has no key-encapsulation API yet, so this needs
+	  the patch series in zephyr/patches: run "west patch apply" first.
+
+config PQCP_PSA_MLKEM_TEST_HOOKS
+	bool "Test-only deterministic coins for the ML-KEM PSA driver"
+	depends on PQCP_PSA_DRIVER_MLKEM && ZTEST
+	help
+	  Lets tests fix the next random draw of the ML-KEM driver to replay
+	  ACVP encapsulation vectors through psa_encapsulate(). Never enable
+	  this in a product image; it depends on ZTEST for that reason.
 
 endif # PQCP_PSA_DRIVER
+
+config TF_PSA_CRYPTO_DRIVER_CONFIG_FILE
+	string
+	default "pqcp_mlkem_driver_config.h" if PQCP_PSA_DRIVER_MLKEM
 endmenu
 
 # =============================================================================
