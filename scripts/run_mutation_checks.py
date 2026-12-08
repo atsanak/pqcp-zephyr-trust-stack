@@ -39,6 +39,7 @@ MODULE_ROOT = Path(__file__).resolve().parent.parent
 
 COPY_PATHS = (
     "include",
+    "tools/cmake",
     "tools/evidence_verifier",
     "tools/evidence_register",
     "scripts/test_evidence_verifier.py",
