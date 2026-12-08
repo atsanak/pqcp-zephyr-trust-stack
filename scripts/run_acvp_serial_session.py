@@ -67,6 +67,13 @@ PROTOCOL_RESPONSE_RE = re.compile(
 HEX_RE = re.compile(r"[0-9a-fA-F]*")
 VALID_STEP_STATUSES = {"ok", "invalid", "payload", "error"}
 
+# Unpaced commands are written in chunks with a short gap between them. The
+# device's console input buffer is a few kilobytes, and the longest frames
+# (ML-DSA-87 VERIFY) are about 16k characters, so a single burst can overflow
+# it; chunking keeps even those frames well inside the device frame timeout.
+SEND_CHUNK_CHARS = 512
+SEND_CHUNK_DELAY_S = 0.005
+
 
 @dataclass
 class CommandRecord:
@@ -176,18 +183,29 @@ class SubprocessTransport(BaseTransport):
                 self._queue.put(line)
                 self._partial = ""
 
+    def _write_all(self, data: str) -> None:
+        # stdin is an unbuffered text pipe; its write() can return after a
+        # partial write and drop the rest, so write the bytes in a loop.
+        assert self._proc.stdin is not None
+        view = memoryview(data.encode("ascii"))
+        fd = self._proc.stdin.fileno()
+        while view:
+            written = os.write(fd, view)
+            view = view[written:]
+
     def send_text(self, text: str, *, append_newline: bool) -> None:
         if self._proc.stdin is None:
             raise SessionError("subprocess stdin is unavailable")
         payload = text + ("\n" if append_newline else "")
         if self._char_delay > 0:
             for char in payload:
-                self._proc.stdin.write(char)
-                self._proc.stdin.flush()
+                self._write_all(char)
                 time.sleep(self._char_delay)
             return
-        self._proc.stdin.write(payload)
-        self._proc.stdin.flush()
+        for start in range(0, len(payload), SEND_CHUNK_CHARS):
+            self._write_all(payload[start:start + SEND_CHUNK_CHARS])
+            if start + SEND_CHUNK_CHARS < len(payload):
+                time.sleep(SEND_CHUNK_DELAY_S)
 
     def wait_for(self, predicate: Callable[[str], bool], timeout: float) -> str:
         deadline = time.monotonic() + timeout
@@ -246,8 +264,11 @@ class SerialTransport(BaseTransport):
                 self._serial.flush()
                 time.sleep(self._char_delay)
             return
-        self._serial.write(payload.encode("ascii"))
-        self._serial.flush()
+        for start in range(0, len(payload), SEND_CHUNK_CHARS):
+            self._serial.write(payload[start:start + SEND_CHUNK_CHARS].encode("ascii"))
+            self._serial.flush()
+            if start + SEND_CHUNK_CHARS < len(payload):
+                time.sleep(SEND_CHUNK_DELAY_S)
 
     def wait_for(self, predicate: Callable[[str], bool], timeout: float) -> str:
         deadline = time.monotonic() + timeout
@@ -320,8 +341,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--char-delay",
         type=float,
-        default=0.001,
-        help="Per-character pacing delay used when sending commands",
+        default=None,
+        help=("Per-character pacing delay used when sending commands "
+              "(default: none; lines are sent in 512-character chunks). "
+              "A whole command line must arrive within the device's frame "
+              "timeout, so long frames cannot be paced at millisecond rates."),
     )
     parser.add_argument("--json-out", type=Path, help="Optional JSON summary output path")
     parser.add_argument("--transcript-out", type=Path, help="Optional raw transcript output path")
@@ -1058,7 +1082,7 @@ def build_transport(args: argparse.Namespace) -> BaseTransport:
         return SerialTransport(
             args.serial_port,
             baudrate=args.baudrate,
-            char_delay=args.char_delay,
+            char_delay=0.0 if args.char_delay is None else args.char_delay,
         )
 
     env = os.environ.copy()
@@ -1069,7 +1093,7 @@ def build_transport(args: argparse.Namespace) -> BaseTransport:
         args.run_command,
         cwd=args.cwd.resolve() if args.cwd else None,
         env=env,
-        char_delay=args.char_delay,
+        char_delay=0.0 if args.char_delay is None else args.char_delay,
     )
 
 
