@@ -892,3 +892,33 @@ functions in the default Cortex-M3 image. See the
 in the listed image scope, and the documented Cortex-M3 latency model.
 Coverage and precision use the dynamic trace as the reference. Static
 conditional branch counts alone establish no dependency on secret data.
+
+## Claim 22, assurance evidence measured through the PSA Crypto API
+
+What existed: TF-PSA-Crypto 1.1.1 and 1.3.0 build mldsa-native (ML-DSA-87)
+but expose no ML-KEM, no key-encapsulation API and no ML-DSA entry point;
+`zephyrproject-rtos/tf-psa-crypto-drivers` holds no post-quantum driver
+(checked 2026-12-07). Other PSA implementations outside upstream Zephyr may
+offer ML-KEM; this claim is only about upstream Zephyr's TF-PSA-Crypto.
+
+What is new here:
+
+1. Transparent PSA drivers for ML-KEM and ML-DSA in the layout of
+   `tf-psa-crypto-drivers`, using the PQC Extension identifiers and seed-only
+   key formats, plus a TF-PSA-Crypto patch series (key-encapsulation API,
+   identifiers, sizes, dispatch, test suite) sized as upstream pull requests.
+2. A byte-level differential of ML-DSA-87 between this driver and
+   TF-PSA-Crypto's own mldsa-native integration (32/32 identical public keys
+   and deterministic signatures, cross-verified).
+3. A relational constant-time trace, a key-residue scan and a fault campaign
+   measured at the PSA layer: `psa_decapsulate` is indistinguishable across
+   ciphertexts at three optimisation levels, leaves no secret word of the
+   expanded key behind, costs 1.67x direct decapsulation in instructions, and
+   the only single-instruction bypasses on the PSA path (6 of 420 sites) sit
+   in TF-PSA-Crypto's `psa_verify_message` status handling, none in the
+   drivers.
+
+Non-claims: QEMU x86_64 and host only; not a constant-time proof; the PQC
+Extension is a beta specification whose key formats may still change; the
+patch series is not yet reviewed upstream. Details:
+[`psa-path-study.md`](psa-path-study.md), [`upstream-status.md`](upstream-status.md).

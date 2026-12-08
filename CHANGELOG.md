@@ -8,6 +8,35 @@ release tag to the validation and provider surface it introduced.
 
 ## [Unreleased]
 
+### PSA Crypto path
+
+- ML-KEM and ML-DSA are reachable through the standard PSA Crypto API:
+  `psa_generate_key`, `psa_encapsulate`, `psa_decapsulate`,
+  `psa_sign_message`, `psa_verify_message`, `psa_sign_hash` and
+  `psa_verify_hash`, with the PSA Crypto API 1.3 PQC Extension identifiers.
+- New PSA drivers under `drivers/psa/` (`CONFIG_PQCP_PSA_DRIVER_MLKEM`,
+  `CONFIG_PQCP_PSA_DRIVER_MLDSA`) laid out like `tf-psa-crypto-drivers`.
+  Key pairs are stored as seeds and expanded per operation.
+- A TF-PSA-Crypto patch series in `zephyr/patches`, applied with
+  `west patch apply`, adds the key-encapsulation API and the identifiers.
+  CI applies it after `west update`.
+- Every sample now uses the PSA API only, enforced by
+  `scripts/check_app_crypto_interface.py`.
+- The PSA path has its own assurance runs: host tests against the patched
+  TF-PSA-Crypto (ACVP, the TF-PSA-Crypto test suite, an ML-DSA-87
+  differential against TF-PSA-Crypto's own build), a relational trace and
+  residue scan of `psa_decapsulate`, and a fault campaign on the PSA core
+  and driver wrappers.
+
+### Breaking
+
+- The provisional PSA identifiers are gone. The old ML-KEM key types
+  (`0x7002`/`0x4002`) were the specification's ML-DSA key types; use
+  `PSA_KEY_TYPE_ML_KEM_*` with `key_bits` 512/768/1024 and `PSA_ALG_ML_KEM`.
+- The PSA drivers now require `west patch apply` and are off by default.
+- The ML-DSA PSA driver no longer offers "sign hash" as pure ML-DSA over the
+  digest; `PSA_ALG_HASH_ML_DSA` is real HashML-DSA.
+
 ### Changed
 
 - Sources are grouped by family under `src/`; the fleet, sovereign and

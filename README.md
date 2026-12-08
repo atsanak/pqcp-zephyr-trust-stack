@@ -3,11 +3,20 @@
 [![CI](https://github.com/atsanak/pqcp-zephyr-trust-stack/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/atsanak/pqcp-zephyr-trust-stack/actions/workflows/ci.yml)
 [![Release dry-run](https://github.com/atsanak/pqcp-zephyr-trust-stack/actions/workflows/release-dry-run.yml/badge.svg?branch=main)](https://github.com/atsanak/pqcp-zephyr-trust-stack/actions/workflows/release-dry-run.yml)
 
-An out-of-tree Zephyr module that integrates the PQ Code Package libraries
-[`mlkem-native`](https://github.com/pq-code-package/mlkem-native) (ML-KEM,
-FIPS 203) and [`mldsa-native`](https://github.com/pq-code-package/mldsa-native)
-(ML-DSA, FIPS 204), plus a method for testing the deployed firmware image for
-constant-time behaviour and fault resistance under emulation.
+PSA Crypto drivers for ML-KEM (FIPS 203) and ML-DSA (FIPS 204) on Zephyr,
+built on the PQ Code Package libraries
+[`mlkem-native`](https://github.com/pq-code-package/mlkem-native) and
+[`mldsa-native`](https://github.com/pq-code-package/mldsa-native), with an
+assurance harness that tests them through the PSA API: ACVP vectors,
+relational constant-time traces, key-residue scans and fault campaigns on the
+deployed firmware image under emulation.
+
+Applications use the standard PSA Crypto API only (`psa_encapsulate`,
+`psa_decapsulate`, `psa_sign_message`, ...). TF-PSA-Crypto 1.1.1 has no
+key-encapsulation API yet, so the module carries a small patch series for it
+in [`zephyr/patches`](zephyr/patches), applied with `west patch apply`; each
+patch is sized as one upstream pull request
+([`docs/upstream-status.md`](docs/upstream-status.md)).
 
 > **Status.** Research and engineering project under the MIT license. All
 > results come from the host and QEMU. There are **no hardware measurements**,
@@ -26,8 +35,15 @@ be told apart.
 
 ## What is in the box
 
+- **PSA drivers.** [`drivers/psa/pqcp_mlkem`](drivers/psa/pqcp_mlkem) and
+  [`drivers/psa/pqcp_mldsa`](drivers/psa/pqcp_mldsa), laid out like
+  `zephyrproject-rtos/tf-psa-crypto-drivers` and free of Zephyr headers.
+  Specification identifiers and key formats (seed-only key pairs), all three
+  parameter sets, pure ML-DSA and HashML-DSA. The ML-DSA-87 path is checked
+  byte for byte against TF-PSA-Crypto's own mldsa-native build.
 - **Primitives.** ML-KEM-512/768/1024 and ML-DSA-44/65/87 with a Zephyr RNG
-  backend, Kconfig and CMake integration, and PSA driver glue.
+  backend and Kconfig and CMake integration, used by the drivers' assurance
+  comparisons and by the runtime layers.
 - **Known-answer tests.** NIST ACVP vectors pinned to the vendored constants,
   exercised over a serial wire format on QEMU and Nucleo-class boards.
 - **Relational constant-time testing.** A QEMU TCG plugin records instruction
@@ -69,13 +85,42 @@ measurement**: each hypothesis is committed to the repository first, and the
 result commit records whether it was confirmed at the registered level,
 including the ones that were not.
 
+## Using ML-KEM through PSA
+
+```c
+#include <psa/crypto.h>
+
+psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
+psa_set_key_type(&attr, PSA_KEY_TYPE_ML_KEM_KEY_PAIR);
+psa_set_key_bits(&attr, 768);                       /* ML-KEM-768 */
+psa_set_key_algorithm(&attr, PSA_ALG_ML_KEM);
+psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_ENCRYPT | PSA_KEY_USAGE_DECRYPT);
+psa_key_id_t key;
+psa_generate_key(&attr, &key);
+
+psa_key_attributes_t ss_attr = PSA_KEY_ATTRIBUTES_INIT;  /* shared secret */
+psa_set_key_type(&ss_attr, PSA_KEY_TYPE_DERIVE);
+psa_set_key_usage_flags(&ss_attr, PSA_KEY_USAGE_DERIVE);
+uint8_t ct[PSA_ENCAPSULATE_CIPHERTEXT_MAX_SIZE];
+size_t ct_len;
+psa_key_id_t ss_sender, ss_receiver;
+psa_encapsulate(key, PSA_ALG_ML_KEM, &ss_attr, &ss_sender, ct, sizeof(ct), &ct_len);
+psa_decapsulate(key, PSA_ALG_ML_KEM, ct, ct_len, &ss_attr, &ss_receiver);
+```
+
+Enable it with `CONFIG_PQCP_PSA_DRIVER_MLKEM=y` (and
+`CONFIG_PQCP_PSA_DRIVER_MLDSA=y` for `psa_sign_message` with
+`PSA_ALG_ML_DSA`). Every sample under `samples/` uses the PSA API only;
+`scripts/check_app_crypto_interface.py` keeps it that way.
+
 ## Quick start
 
 ```bash
 west init -m https://github.com/atsanak/pqcp-zephyr-trust-stack my-workspace
-cd my-workspace && west update
+cd my-workspace && west update && west patch apply
 python3 pqcp-zephyr-trust-stack/scripts/run_host_assurance.py
 python3 pqcp-zephyr-trust-stack/scripts/run_local_tool_tests.py
+python3 pqcp-zephyr-trust-stack/scripts/run_psa_host_tests.py
 ```
 
 Build and run a sample on QEMU:
@@ -93,7 +138,9 @@ Prerequisites, Kconfig options and the C API are in
 
 | Path | Contents |
 |------|----------|
-| `src/crypto/` | ML-KEM and ML-DSA glue, RNG backends, PSA drivers, ACVP and KAT support |
+| `drivers/psa/` | PSA Crypto drivers for ML-KEM and ML-DSA and their host tests |
+| `zephyr/patches/` | TF-PSA-Crypto patch series (key encapsulation, identifiers, dispatch) |
+| `src/crypto/` | ML-KEM and ML-DSA backend, RNG backends, ACVP and KAT support |
 | `src/evidence/` | Build manifest, evidence sessions, transcripts and deployment evidence |
 | `src/runtime/`, `src/channel/` | Runtime services and the protected channel |
 | `src/edge/` | Edge security services |
@@ -117,10 +164,10 @@ Tested against Zephyr `v4.5.0` with Zephyr SDK `1.0.1`.
 
 | Sample | Description |
 |--------|-------------|
-| `pqcp_basic_kem` | ML-KEM keygen, encapsulation and decapsulation |
-| `pqcp_basic_sig` | ML-DSA keygen, sign and verify |
-| `pqcp_kat_deterministic` | Known-answer tests with a deterministic RNG |
-| `pqcp_streaming_hash_mldsa` | Streaming signatures over large messages |
+| `pqcp_basic_kem` | ML-KEM through `psa_generate_key`, `psa_encapsulate`, `psa_decapsulate` |
+| `pqcp_basic_sig` | ML-DSA through `psa_sign_message` and `psa_verify_message` |
+| `pqcp_kat_deterministic` | Known answers through PSA seed import and deterministic ML-DSA |
+| `pqcp_streaming_hash_mldsa` | HashML-DSA over a streamed message (`psa_hash_*`, `psa_sign_hash`) |
 | `pqcp_tls_mbedtls_psa` | TLS and PSA self-test path |
 | `pqcp_bench_protocol` | Protocol benchmark on the shared TLS harness |
 | `pqcp_serial_acvp` | UART-based ACVP test interface |
@@ -129,6 +176,7 @@ Tested against Zephyr `v4.5.0` with Zephyr SDK `1.0.1`.
 
 | Topic | Document |
 |-------|----------|
+| PSA path: architecture, identifiers, upstream state, study | [`docs/architecture.md`](docs/architecture.md), [`docs/psa-pqc-alignment.md`](docs/psa-pqc-alignment.md), [`docs/upstream-status.md`](docs/upstream-status.md), [`docs/psa-path-study.md`](docs/psa-path-study.md) |
 | Build, configuration and API | [`docs/getting-started.md`](docs/getting-started.md), [`docs/api-overview.md`](docs/api-overview.md) |
 | Constant-time testing | [`docs/ct-trace-leakage.md`](docs/ct-trace-leakage.md), [`docs/ct-latency-model-sensitivity.md`](docs/ct-latency-model-sensitivity.md) |
 | Fault injection | [`docs/fault-campaign.md`](docs/fault-campaign.md) |
