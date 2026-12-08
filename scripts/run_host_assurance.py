@@ -88,8 +88,7 @@ def write_summary(results: list[dict]) -> None:
     lines = ["## Host assurance", "", "| Step | Result | Seconds |",
              "|---|---|---|"]
     for item in results:
-        mark = "✅" if item["status"] == "PASS" else "❌"
-        lines.append(f"| {item['step']} | {mark} {item['status']} | "
+        lines.append(f"| {item['step']} | {item['status']} | "
                      f"{item['seconds']} |")
     with open(path, "a", encoding="utf-8") as handle:
         handle.write("\n".join(lines) + "\n")
