@@ -368,6 +368,10 @@ if(CONFIG_PQCP_ADAPTIVE_CONTROL)
     )
 endif()
 
+if(CONFIG_PQCP_RUNTIME_PSA_PROVIDER_DRIVERS)
+    zephyr_library_sources(${PQCP_SRC}/runtime/runtime_psa_provider_pqcp.c)
+endif()
+
 if(CONFIG_PQCP_RUNTIME)
     zephyr_library_sources(
         ${PQCP_SRC}/runtime/runtime_common.c

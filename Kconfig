@@ -1598,6 +1598,33 @@ config PQCP_RUNTIME_KEY_STORE_PSA
 	  key-ID range. Unsupported platforms return -ENOTSUP. No file, settings,
 	  or plaintext raw-key persistence fallback is provided.
 
+config PQCP_RUNTIME_PSA_PROVIDER_DRIVERS
+	bool "Back the persistent PSA adapter with the PQCP PSA drivers"
+	depends on PQCP_RUNTIME_KEY_STORE_PSA
+	depends on PQCP_PSA_DRIVER_MLKEM && PQCP_PSA_DRIVER_MLDSA
+	help
+	  Implement the runtime PSA provider hooks with the PSA Crypto API:
+	  psa_generate_key, psa_sign_message, psa_encapsulate,
+	  psa_key_derivation and psa_aead. Private keys stay in the PSA key
+	  store. With MBEDTLS_PSA_CRYPTO_STORAGE_C the runtime key id is the
+	  PSA persistent key id.
+
+if PQCP_RUNTIME_PSA_PROVIDER_DRIVERS
+
+config PQCP_RUNTIME_PSA_PROVIDER_ALLOW_VOLATILE
+	bool "Allow the provider without PSA persistent storage"
+	help
+	  Without PSA storage the provider keeps keys in PSA volatile slots
+	  that are lost at reboot. The provider probe fails with -ENOTSUP
+	  unless this option is set.
+
+config PQCP_RUNTIME_PSA_PROVIDER_SLOTS
+	int "Runtime key ids tracked by the PSA provider"
+	default 8
+	range 1 64
+
+endif
+
 config PQCP_RUNTIME_JOURNAL
 	bool "Enable commit-last metadata snapshot journal"
 	default n

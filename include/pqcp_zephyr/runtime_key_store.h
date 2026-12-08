@@ -191,6 +191,103 @@ int pqcp_runtime_psa_store_init(
 bool pqcp_runtime_psa_persistence_available(
 	const struct pqcp_runtime_key_store *store);
 
+/*
+ * Platform provider hooks behind the persistent PSA adapter. Weak defaults
+ * return -ENOTSUP; CONFIG_PQCP_RUNTIME_PSA_PROVIDER_DRIVERS implements them
+ * with the PSA Crypto API and the PQCP PSA drivers.
+ */
+int pqcp_runtime_psa_provider_probe(void);
+int pqcp_runtime_psa_provider_generate(
+	uint32_t key_id,
+	const struct pqcp_runtime_key_request *request);
+int pqcp_runtime_psa_provider_import(
+	uint32_t key_id,
+	const struct pqcp_runtime_key_request *request,
+	const uint8_t *public_data,
+	size_t public_length,
+	const uint8_t *secret_data,
+	size_t secret_length);
+int pqcp_runtime_psa_provider_open(
+	uint32_t key_id,
+	const struct pqcp_runtime_key_request *request);
+int pqcp_runtime_psa_provider_export_public(
+	uint32_t key_id,
+	uint8_t *output,
+	size_t output_capacity,
+	size_t *output_length);
+int pqcp_runtime_psa_provider_sign(
+	uint32_t key_id,
+	uint32_t level,
+	const uint8_t *message,
+	size_t message_length,
+	const uint8_t *context,
+	size_t context_length,
+	uint8_t *signature,
+	size_t signature_capacity,
+	size_t *signature_length);
+int pqcp_runtime_psa_provider_verify(
+	uint32_t key_id,
+	uint32_t level,
+	const uint8_t *message,
+	size_t message_length,
+	const uint8_t *context,
+	size_t context_length,
+	const uint8_t *signature,
+	size_t signature_length);
+int pqcp_runtime_psa_provider_encapsulate(
+	uint32_t public_key_id,
+	uint32_t level,
+	uint32_t secret_key_id,
+	const struct pqcp_runtime_key_request *secret_request,
+	uint8_t *ciphertext,
+	size_t ciphertext_capacity,
+	size_t *ciphertext_length);
+int pqcp_runtime_psa_provider_decapsulate(
+	uint32_t private_key_id,
+	uint32_t level,
+	const uint8_t *ciphertext,
+	size_t ciphertext_length,
+	uint32_t secret_key_id,
+	const struct pqcp_runtime_key_request *secret_request);
+int pqcp_runtime_psa_provider_derive(
+	uint32_t source_key_id,
+	const uint8_t *salt,
+	size_t salt_length,
+	const uint8_t *info,
+	size_t info_length,
+	uint32_t derived_key_id,
+	const struct pqcp_runtime_key_request *derived_request);
+int pqcp_runtime_psa_provider_mac(
+	uint32_t key_id,
+	const uint8_t *message,
+	size_t message_length,
+	uint8_t *tag,
+	size_t tag_capacity,
+	size_t *tag_length);
+int pqcp_runtime_psa_provider_aead_encrypt(
+	uint32_t key_id,
+	const uint8_t *nonce,
+	size_t nonce_length,
+	const uint8_t *aad,
+	size_t aad_length,
+	const uint8_t *plaintext,
+	size_t plaintext_length,
+	uint8_t *ciphertext,
+	size_t ciphertext_capacity,
+	size_t *ciphertext_length);
+int pqcp_runtime_psa_provider_aead_decrypt(
+	uint32_t key_id,
+	const uint8_t *nonce,
+	size_t nonce_length,
+	const uint8_t *aad,
+	size_t aad_length,
+	const uint8_t *ciphertext,
+	size_t ciphertext_length,
+	uint8_t *plaintext,
+	size_t plaintext_capacity,
+	size_t *plaintext_length);
+int pqcp_runtime_psa_provider_destroy(uint32_t key_id);
+
 int pqcp_runtime_key_store_create(
 	struct pqcp_runtime_key_store *store,
 	const struct pqcp_runtime_key_request *request,

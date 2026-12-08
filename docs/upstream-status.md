@@ -53,6 +53,7 @@ in-tree integration of mlkem-native.
 |---|---|---|
 | Vendor DSA key types `0x7002`/`0x4002` collide with the PQC Extension's ML-DSA key types | TF-PSA-Crypto `include/psa/crypto_extra.h` | local, see `docs/psa-pqc-alignment.md` |
 | `PSA_EXPORT_KEY_OUTPUT_SIZE` falls through to `PSA_BITS_TO_BYTES(key_bits)` for unknown asymmetric types (96 bytes for ML-KEM-768) | TF-PSA-Crypto `include/psa/crypto_sizes.h` | fixed for ML-KEM by patch 0003 |
+| `PSA_ALG_ML_DSA` has no way to pass an FIPS 204 context string, so the runtime's context-bound signatures (`ctx != ""`) cannot go through PSA | PSA Crypto API 1.4 §10.12 | runtime provider returns `-ENOTSUP` |
 
 ## ML-DSA
 

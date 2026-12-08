@@ -29,6 +29,11 @@
                                  fleet layers and by the direct-path studies;
                                  their remaining calls are counted by
                                  check_app_crypto_interface.py
+    runtime_psa_provider_pqcp.c  the runtime's PSA key store on psa_* calls
+                                 (CONFIG_PQCP_RUNTIME_PSA_PROVIDER_DRIVERS):
+                                 generate, sign, verify, encapsulate,
+                                 decapsulate, HKDF and AES-GCM, with private
+                                 keys kept inside PSA
 ```
 
 ## Drivers
