@@ -1,0 +1,269 @@
+From e7e54e0873ab83918656b3ac17b72cb3a4ae3cb7 Mon Sep 17 00:00:00 2001
+From: atsanak <134981192+atsanak@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 02:27:15 +0200
+Subject: [PATCH 7/9] Add ML-DSA identifiers and sizes
+
+Add the ML-DSA key types, PSA_ALG_ML_DSA, PSA_ALG_DETERMINISTIC_ML_DSA,
+PSA_ALG_HASH_ML_DSA(), PSA_ALG_DETERMINISTIC_HASH_ML_DSA() and their
+predicates from the PSA Certified Crypto API 1.3 PQC Extension, section
+2.3, with export and signature sizes and PSA_WANT_ALG_ML_DSA.
+
+HashML-DSA counts as a hash-and-sign algorithm, and pure ML-DSA is a
+sign-message algorithm.
+
+Retire the vendor key types PSA_KEY_TYPE_DSA_KEY_PAIR and
+PSA_KEY_TYPE_DSA_PUBLIC_KEY: they were never implemented and occupy the
+values that the PQC Extension assigns to ML-DSA.
+---
+ core/tf_psa_crypto_check_config.h |  4 +++
+ include/psa/crypto_config.h       | 14 +++++++++
+ include/psa/crypto_extra.h        | 34 +++-----------------
+ include/psa/crypto_sizes.h        | 30 ++++++++++++++++++
+ include/psa/crypto_values.h       | 52 ++++++++++++++++++++++++++++++-
+ 5 files changed, 103 insertions(+), 31 deletions(-)
+
+diff --git a/core/tf_psa_crypto_check_config.h b/core/tf_psa_crypto_check_config.h
+index 0fc844404..2b70d85f5 100644
+--- a/core/tf_psa_crypto_check_config.h
++++ b/core/tf_psa_crypto_check_config.h
+@@ -594,6 +594,10 @@
+ #error "PSA_WANT_ECC_SECP_R1_192 and PSA_WANT_ECC_SECP_K1_192 are no longer supported"
+ #endif
+ 
++#if defined(PSA_WANT_ALG_ML_DSA) && !defined(MBEDTLS_PSA_ACCEL_ALG_ML_DSA)
++#error "PSA_WANT_ALG_ML_DSA requires a driver that declares MBEDTLS_PSA_ACCEL_ALG_ML_DSA"
++#endif
++
+ #if defined(PSA_WANT_ALG_ML_KEM) && !defined(MBEDTLS_PSA_ACCEL_ALG_ML_KEM)
+ #error "PSA_WANT_ALG_ML_KEM requires a driver that declares MBEDTLS_PSA_ACCEL_ALG_ML_KEM"
+ #endif
+diff --git a/include/psa/crypto_config.h b/include/psa/crypto_config.h
+index 6e590c0b9..881ec1e9d 100644
+--- a/include/psa/crypto_config.h
++++ b/include/psa/crypto_config.h
+@@ -2059,6 +2059,20 @@
+  */
+ //#define PSA_WANT_ALG_ML_KEM                     1
+ 
++/**
++ * \def PSA_WANT_ALG_ML_DSA
++ *
++ * Enable ML-DSA (FIPS 204) through the PSA API: the key types
++ * #PSA_KEY_TYPE_ML_DSA_KEY_PAIR and #PSA_KEY_TYPE_ML_DSA_PUBLIC_KEY, pure
++ * ML-DSA with psa_sign_message() / psa_verify_message() and HashML-DSA with
++ * psa_sign_hash() / psa_verify_hash().
++ *
++ * Needs a transparent driver that declares MBEDTLS_PSA_ACCEL_ALG_ML_DSA.
++ * This is separate from #TF_PSA_CRYPTO_PQCP_MLDSA_ENABLED, which builds
++ * mldsa-native into the library but does not yet expose it through PSA.
++ */
++//#define PSA_WANT_ALG_ML_DSA                     1
++
+ /** \} name SECTION: Builtin drivers */
+ 
+ /* Do not enable except for testing. Will be removed in a future minor version.
+diff --git a/include/psa/crypto_extra.h b/include/psa/crypto_extra.h
+index 5aa6174d1..f84aef88e 100644
+--- a/include/psa/crypto_extra.h
++++ b/include/psa/crypto_extra.h
+@@ -161,36 +161,10 @@ void mbedtls_psa_get_stats(mbedtls_psa_stats_t *stats);
+  * @{
+  */
+ 
+-/** DSA public key.
+- *
+- * The import and export format is the
+- * representation of the public key `y = g^x mod p` as a big-endian byte
+- * string. The length of the byte string is the length of the base prime `p`
+- * in bytes.
+- */
+-#define PSA_KEY_TYPE_DSA_PUBLIC_KEY                 ((psa_key_type_t) 0x4002)
+-
+-/** DSA key pair (private and public key).
+- *
+- * The import and export format is the
+- * representation of the private key `x` as a big-endian byte string. The
+- * length of the byte string is the private key size in bytes (leading zeroes
+- * are not stripped).
+- *
+- * Deterministic DSA key derivation with psa_generate_derived_key follows
+- * FIPS 186-4 &sect;B.1.2: interpret the byte string as integer
+- * in big-endian order. Discard it if it is not in the range
+- * [0, *N* - 2] where *N* is the boundary of the private key domain
+- * (the prime *p* for Diffie-Hellman, the subprime *q* for DSA,
+- * or the order of the curve's base point for ECC).
+- * Add 1 to the resulting integer and use this as the private key *x*.
+- *
+- */
+-#define PSA_KEY_TYPE_DSA_KEY_PAIR                    ((psa_key_type_t) 0x7002)
+-
+-/** Whether a key type is a DSA key (pair or public-only). */
+-#define PSA_KEY_TYPE_IS_DSA(type)                                       \
+-    (PSA_KEY_TYPE_PUBLIC_KEY_OF_KEY_PAIR(type) == PSA_KEY_TYPE_DSA_PUBLIC_KEY)
++/* The vendor DSA key types PSA_KEY_TYPE_DSA_PUBLIC_KEY (0x4002) and
++ * PSA_KEY_TYPE_DSA_KEY_PAIR (0x7002) were never implemented. The PSA
++ * Certified Crypto API 1.3 PQC Extension assigns these values to ML-DSA
++ * (PSA_KEY_TYPE_ML_DSA_PUBLIC_KEY, PSA_KEY_TYPE_ML_DSA_KEY_PAIR). */
+ 
+ #define PSA_ALG_DSA_BASE                        ((psa_algorithm_t) 0x06000400)
+ /** DSA signature with hashing.
+diff --git a/include/psa/crypto_sizes.h b/include/psa/crypto_sizes.h
+index ea0f3c38a..b7d57569b 100644
+--- a/include/psa/crypto_sizes.h
++++ b/include/psa/crypto_sizes.h
+@@ -631,6 +631,7 @@
+ #define PSA_SIGN_OUTPUT_SIZE(key_type, key_bits, alg)        \
+     (PSA_KEY_TYPE_IS_RSA(key_type) ? ((void) alg, PSA_BITS_TO_BYTES(key_bits)) : \
+      PSA_KEY_TYPE_IS_ECC(key_type) ? PSA_ECDSA_SIGNATURE_SIZE(key_bits) : \
++     PSA_KEY_TYPE_IS_ML_DSA(key_type) ? ((void) alg, PSA_ML_DSA_SIGNATURE_SIZE(key_bits)) : \
+      ((void) alg, 0u))
+ 
+ #define PSA_VENDOR_ECDSA_SIGNATURE_MAX_SIZE     \
+@@ -655,6 +656,10 @@
+ #undef PSA_SIGNATURE_MAX_SIZE
+ #define PSA_SIGNATURE_MAX_SIZE      PSA_BITS_TO_BYTES(PSA_VENDOR_RSA_MAX_KEY_BITS)
+ #endif
++#if defined(PSA_WANT_ALG_ML_DSA) && (4627u > PSA_SIGNATURE_MAX_SIZE)
++#undef PSA_SIGNATURE_MAX_SIZE
++#define PSA_SIGNATURE_MAX_SIZE      4627u
++#endif
+ 
+ /** Sufficient output buffer size for psa_asymmetric_encrypt().
+  *
+@@ -873,6 +878,16 @@
+      (key_bits) == 1024u ? 1568u : 0u)
+ #define PSA_ML_KEM_SHARED_SECRET_SIZE 32u
+ 
++/* ML-DSA (FIPS 204). key_bits is 128, 192 or 256 for ML-DSA-44/65/87. The
++ * key pair is exported as the 32-byte seed xi, the public key as pk. */
++#define PSA_KEY_EXPORT_ML_DSA_KEY_PAIR_SIZE 32u
++#define PSA_KEY_EXPORT_ML_DSA_PUBLIC_KEY_SIZE(key_bits)  \
++    ((key_bits) == 128u ? 1312u : (key_bits) == 192u ? 1952u : \
++     (key_bits) == 256u ? 2592u : 0u)
++#define PSA_ML_DSA_SIGNATURE_SIZE(key_bits)             \
++    ((key_bits) == 128u ? 2420u : (key_bits) == 192u ? 3309u : \
++     (key_bits) == 256u ? 4627u : 0u)
++
+ /** Sufficient output buffer size for psa_export_key() or
+  * psa_export_public_key().
+  *
+@@ -918,6 +933,9 @@
+      PSA_KEY_TYPE_IS_ECC_KEY_PAIR(key_type) ? PSA_KEY_EXPORT_ECC_KEY_PAIR_MAX_SIZE(key_bits) :      \
+      PSA_KEY_TYPE_IS_ECC_PUBLIC_KEY(key_type) ? PSA_KEY_EXPORT_ECC_PUBLIC_KEY_MAX_SIZE(key_bits) :  \
+      (key_type) == PSA_KEY_TYPE_ML_KEM_KEY_PAIR ? PSA_KEY_EXPORT_ML_KEM_KEY_PAIR_SIZE :              \
++     (key_type) == PSA_KEY_TYPE_ML_DSA_KEY_PAIR ? PSA_KEY_EXPORT_ML_DSA_KEY_PAIR_SIZE :              \
++     (key_type) == PSA_KEY_TYPE_ML_DSA_PUBLIC_KEY ?                                                 \
++     PSA_KEY_EXPORT_ML_DSA_PUBLIC_KEY_SIZE(key_bits) :                                              \
+      (key_type) == PSA_KEY_TYPE_ML_KEM_PUBLIC_KEY ?                                                 \
+      PSA_KEY_EXPORT_ML_KEM_PUBLIC_KEY_SIZE(key_bits) :                                              \
+      PSA_BITS_TO_BYTES(key_bits)) /*unstructured; FFDH public or private*/
+@@ -972,6 +990,7 @@
+      PSA_KEY_TYPE_IS_ECC(key_type) ? PSA_KEY_EXPORT_ECC_PUBLIC_KEY_MAX_SIZE(key_bits) : \
+      PSA_KEY_TYPE_IS_DH(key_type) ? PSA_BITS_TO_BYTES(key_bits) : \
+      PSA_KEY_TYPE_IS_ML_KEM(key_type) ? PSA_KEY_EXPORT_ML_KEM_PUBLIC_KEY_SIZE(key_bits) : \
++     PSA_KEY_TYPE_IS_ML_DSA(key_type) ? PSA_KEY_EXPORT_ML_DSA_PUBLIC_KEY_SIZE(key_bits) : \
+      0u)
+ 
+ /** Sufficient buffer size for exporting any asymmetric key pair.
+@@ -1050,6 +1069,17 @@
+ #define PSA_EXPORT_PUBLIC_KEY_MAX_SIZE  PSA_KEY_EXPORT_ML_KEM_PUBLIC_KEY_SIZE(1024u)
+ #endif
+ 
++#if defined(PSA_WANT_ALG_ML_DSA) && \
++    (PSA_KEY_EXPORT_ML_DSA_KEY_PAIR_SIZE > PSA_EXPORT_KEY_PAIR_MAX_SIZE)
++#undef PSA_EXPORT_KEY_PAIR_MAX_SIZE
++#define PSA_EXPORT_KEY_PAIR_MAX_SIZE    PSA_KEY_EXPORT_ML_DSA_KEY_PAIR_SIZE
++#endif
++#if defined(PSA_WANT_ALG_ML_DSA) && \
++    (PSA_KEY_EXPORT_ML_DSA_PUBLIC_KEY_SIZE(256u) > PSA_EXPORT_PUBLIC_KEY_MAX_SIZE)
++#undef PSA_EXPORT_PUBLIC_KEY_MAX_SIZE
++#define PSA_EXPORT_PUBLIC_KEY_MAX_SIZE  PSA_KEY_EXPORT_ML_DSA_PUBLIC_KEY_SIZE(256u)
++#endif
++
+ /** Sufficient ciphertext buffer size for psa_encapsulate().
+  *
+  * PSA Certified Crypto API 1.4.1, section 10.12.3.
+diff --git a/include/psa/crypto_values.h b/include/psa/crypto_values.h
+index 6bb4caf01..b60040c92 100644
+--- a/include/psa/crypto_values.h
++++ b/include/psa/crypto_values.h
+@@ -741,6 +741,21 @@
+ #define PSA_KEY_TYPE_IS_ML_KEM(type)                                    \
+     (PSA_KEY_TYPE_PUBLIC_KEY_OF_KEY_PAIR(type) == 0x4004)
+ 
++/** ML-DSA key pair (FIPS 204). The key size is 128, 192 or 256 bits for
++ * ML-DSA-44, ML-DSA-65 and ML-DSA-87. The key-pair data format is the
++ * 32-byte seed xi.
++ *
++ * PSA Certified Crypto API 1.3 PQC Extension, section 2.3.1.
++ */
++#define PSA_KEY_TYPE_ML_DSA_KEY_PAIR                ((psa_key_type_t) 0x7002)
++
++/** ML-DSA public key: pk from ML-DSA.KeyGen (FIPS 204). */
++#define PSA_KEY_TYPE_ML_DSA_PUBLIC_KEY              ((psa_key_type_t) 0x4002)
++
++/** Whether a key type is an ML-DSA key, either a key pair or a public key. */
++#define PSA_KEY_TYPE_IS_ML_DSA(type)                                    \
++    (PSA_KEY_TYPE_PUBLIC_KEY_OF_KEY_PAIR(type) == 0x4002)
++
+ /** Diffie-Hellman groups defined in RFC 7919 Appendix A.
+  *
+  * This family includes groups with the following key sizes (in bits):
+@@ -1739,6 +1754,39 @@
+  * file. */
+ #define PSA_ALG_IS_VENDOR_HASH_AND_SIGN(alg) 0
+ 
++/** Pure ML-DSA, hedged (FIPS 204 ML-DSA.Sign with fresh randomness), with
++ * an empty context. Use with psa_sign_message() and psa_verify_message().
++ * PSA Certified Crypto API 1.3 PQC Extension, section 2.3.2. */
++#define PSA_ALG_ML_DSA                          ((psa_algorithm_t) 0x06004400)
++
++/** Pure ML-DSA, deterministic (rnd is all zeros). */
++#define PSA_ALG_DETERMINISTIC_ML_DSA            ((psa_algorithm_t) 0x06004500)
++
++#define PSA_ALG_HASH_ML_DSA_BASE                ((psa_algorithm_t) 0x06004600)
++#define PSA_ALG_DETERMINISTIC_HASH_ML_DSA_BASE  ((psa_algorithm_t) 0x06004700)
++
++/** HashML-DSA, hedged, with pre-hash \p hash_alg and an empty context. */
++#define PSA_ALG_HASH_ML_DSA(hash_alg)                                   \
++    (PSA_ALG_HASH_ML_DSA_BASE | ((hash_alg) & PSA_ALG_HASH_MASK))
++
++/** HashML-DSA, deterministic. */
++#define PSA_ALG_DETERMINISTIC_HASH_ML_DSA(hash_alg)                     \
++    (PSA_ALG_DETERMINISTIC_HASH_ML_DSA_BASE | ((hash_alg) & PSA_ALG_HASH_MASK))
++
++/** Whether \p alg is pure ML-DSA, hedged or deterministic. */
++#define PSA_ALG_IS_ML_DSA(alg)          (((alg) & ~0x00000100) == 0x06004400)
++
++/** Whether \p alg is HashML-DSA, hedged or deterministic. */
++#define PSA_ALG_IS_HASH_ML_DSA(alg)     (((alg) & ~0x000001ff) == 0x06004600)
++
++/** Whether \p alg is deterministic HashML-DSA. */
++#define PSA_ALG_IS_DETERMINISTIC_HASH_ML_DSA(alg) \
++    (((alg) & ~0x000000ff) == PSA_ALG_DETERMINISTIC_HASH_ML_DSA_BASE)
++
++/** Whether \p alg is hedged HashML-DSA. */
++#define PSA_ALG_IS_HEDGED_HASH_ML_DSA(alg) \
++    (((alg) & ~0x000000ff) == PSA_ALG_HASH_ML_DSA_BASE)
++
+ /** Whether the specified algorithm is a signature algorithm that can be used
+  * with psa_sign_hash() and psa_verify_hash().
+  *
+@@ -1759,6 +1807,7 @@
+ #define PSA_ALG_IS_SIGN_HASH(alg)                                       \
+     (PSA_ALG_IS_RSA_PSS(alg) || PSA_ALG_IS_RSA_PKCS1V15_SIGN(alg) ||    \
+      PSA_ALG_IS_ECDSA(alg) || PSA_ALG_IS_HASH_EDDSA(alg) ||             \
++     PSA_ALG_IS_HASH_ML_DSA(alg) ||                                     \
+      PSA_ALG_IS_VENDOR_HASH_AND_SIGN(alg))
+ 
+ /** Whether the specified algorithm is a signature algorithm that can be used
+@@ -1773,7 +1822,8 @@
+  *         supported algorithm identifier.
+  */
+ #define PSA_ALG_IS_SIGN_MESSAGE(alg)                                    \
+-    (PSA_ALG_IS_SIGN_HASH(alg) || (alg) == PSA_ALG_PURE_EDDSA)
++    (PSA_ALG_IS_SIGN_HASH(alg) || (alg) == PSA_ALG_PURE_EDDSA ||        \
++     PSA_ALG_IS_ML_DSA(alg))
+ 
+ /** Whether the specified algorithm is a hash-and-sign algorithm.
+  *

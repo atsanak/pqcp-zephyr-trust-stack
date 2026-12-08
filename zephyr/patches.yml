@@ -59,3 +59,30 @@ patches:
     upstreamable: true
     merge-status: false
     apply-command: git apply
+  - path: tf-psa-crypto/0007-Add-ML-DSA-identifiers-and-sizes.patch
+    sha256sum: 4a8fa2df5cefa8eb098652cf0d1a96a00d4674ff4ecc65c76b97aebcc705ba30
+    module: tf-psa-crypto
+    author: atsanak
+    email: 134981192+atsanak@users.noreply.github.com
+    date: 2026-12-08
+    upstreamable: true
+    merge-status: false
+    apply-command: git apply
+  - path: tf-psa-crypto/0008-Accept-pure-ML-DSA-in-psa_sign_message-and-ML-DSA-ke.patch
+    sha256sum: 30e6ff6c55b788116e6e88bd89b88ee0ea4665fef8748a1e02d805ab9f27fa1a
+    module: tf-psa-crypto
+    author: atsanak
+    email: 134981192+atsanak@users.noreply.github.com
+    date: 2026-12-08
+    upstreamable: true
+    merge-status: false
+    apply-command: git apply
+  - path: tf-psa-crypto/0009-Dispatch-ML-DSA-to-the-PQCP-ML-DSA-transparent-drive.patch
+    sha256sum: 80d381248e3a429d7a9e11b95bea38efebe6a201a4c88d7ba3274ac7e65751e1
+    module: tf-psa-crypto
+    author: atsanak
+    email: 134981192+atsanak@users.noreply.github.com
+    date: 2026-12-08
+    upstreamable: true
+    merge-status: false
+    apply-command: git apply

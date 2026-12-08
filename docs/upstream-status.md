@@ -6,7 +6,11 @@ repository; nothing below has been proposed upstream yet.
 ## TF-PSA-Crypto patch series (`zephyr/patches/tf-psa-crypto`)
 
 Applied to the Zephyr fork of TF-PSA-Crypto 1.1.1 with `west patch apply`.
-Each patch is sized to be one reviewable upstream pull request.
+Each patch is sized to be one reviewable upstream pull request. Patches
+0001-0006 are the ML-KEM series the maintainer asked for. Patches 0007-0009
+are a bridge for ML-DSA: TF-PSA-Crypto is integrating ML-DSA itself, so they
+are offered as input (identifiers, the sign-message rule for pure ML-DSA, the
+DSA key-type conflict) rather than as a competing implementation.
 
 | Patch | Content | State | Upstream link |
 |---|---|---|---|
@@ -16,8 +20,11 @@ Each patch is sized to be one reviewable upstream pull request.
 | 0004 | Dispatch of ML-KEM keys and the KEM entry points to the PQCP ML-KEM driver | local (Zephyr-fork shape, like CC3XX) | - |
 | 0005 | `psa_encapsulate()` / `psa_decapsulate()` and ML-KEM key-generation sizes | local | - |
 | 0006 | `test_suite_psa_crypto_mlkem` (.function/.data), ACVP seeds and negative cases | local | - |
+| 0007 | ML-DSA identifiers, HashML-DSA as hash-and-sign, sizes, `PSA_WANT_ALG_ML_DSA`; retires the unused vendor DSA key types that hold the ML-DSA values | local (bridge) | - |
+| 0008 | Pure ML-DSA accepted by `psa_sign_message`/`psa_verify_message` and refused by the hash interface; ML-DSA key-generation sizes | local (bridge) | - |
+| 0009 | Dispatch of ML-DSA keys and signatures to the PQCP ML-DSA driver | local (bridge) | - |
 
-How they are tested: `scripts/run_psa_mlkem_host_tests.py` applies all six to
+How they are tested: `scripts/run_psa_host_tests.py` applies all six to
 a clean export of the pinned TF-PSA-Crypto, builds it on the host with the
 driver, runs the PSA-level tests and runs suite 0006 through
 `scripts/tf_psa_suite_shim.py`, because the Zephyr fork ships without the
@@ -51,8 +58,9 @@ in-tree integration of mlkem-native.
 
 TF-PSA-Crypto 1.1.1 builds mldsa-native (ML-DSA-87 only) under
 `TF_PSA_CRYPTO_PQCP_MLDSA_ENABLED`, but `drivers/pqcp/src/psa_crypto_mldsa.c`
-is still empty: no PSA entry point reaches it. This module keeps its own
-ML-DSA bridge (spec identifiers, pure ML-DSA, all three parameter sets) and
-cross-checks it against TF-PSA-Crypto's mldsa-native build
-(`tests/ztest_psa_mldsa_differential`). The bridge is meant to give way as
-soon as TF-PSA-Crypto exposes ML-DSA to applications.
+is still empty: no PSA entry point reaches it. This module's ML-DSA driver
+(`drivers/psa/pqcp_mldsa`, all three parameter sets, pure and HashML-DSA,
+hedged and deterministic) bridges Zephyr applications until TF-PSA-Crypto
+exposes its own. The host tests check it against TF-PSA-Crypto's mldsa-native
+build: same seeds give byte-identical ML-DSA-87 public keys and deterministic
+signatures, and each side verifies the other's signatures.

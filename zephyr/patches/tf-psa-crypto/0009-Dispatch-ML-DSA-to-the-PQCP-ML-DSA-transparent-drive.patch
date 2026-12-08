@@ -1,0 +1,173 @@
+From f50bfb358fefafc9efec8ab0bb67bf652c1be2eb Mon Sep 17 00:00:00 2001
+From: atsanak <134981192+atsanak@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 02:27:50 +0200
+Subject: [PATCH 9/9] Dispatch ML-DSA to the PQCP ML-DSA transparent driver
+
+When PSA_CRYPTO_DRIVER_PQCP_MLDSA is defined, route ML-DSA key
+generation, import, export, public-key export, message signing and
+verification, and hash signing and verification to the driver. HashML-DSA
+messages reach the driver through the core's hash-then-sign path.
+---
+ dispatch/psa_crypto_driver_wrappers.h         | 63 +++++++++++++++++++
+ .../psa_crypto_driver_wrappers_no_static.c    | 18 ++++++
+ 2 files changed, 81 insertions(+)
+
+diff --git a/dispatch/psa_crypto_driver_wrappers.h b/dispatch/psa_crypto_driver_wrappers.h
+index 51e874059..a2e13f8e1 100644
+--- a/dispatch/psa_crypto_driver_wrappers.h
++++ b/dispatch/psa_crypto_driver_wrappers.h
+@@ -61,6 +61,16 @@
+ #include "tfm_builtin_key_loader.h"
+ #endif /* PSA_CRYPTO_DRIVER_TFM_BUILTIN_KEY_LOADER */
+ 
++#if defined(PSA_CRYPTO_DRIVER_PQCP_MLDSA)
++#ifndef PSA_CRYPTO_DRIVER_PRESENT
++#define PSA_CRYPTO_DRIVER_PRESENT
++#endif
++#ifndef PSA_CRYPTO_ACCELERATOR_DRIVER_PRESENT
++#define PSA_CRYPTO_ACCELERATOR_DRIVER_PRESENT
++#endif
++#include "pqcp_mldsa_psa_driver.h"
++#endif /* PSA_CRYPTO_DRIVER_PQCP_MLDSA */
++
+ #if defined(PSA_CRYPTO_DRIVER_PQCP_MLKEM)
+ #ifndef PSA_CRYPTO_DRIVER_PRESENT
+ #define PSA_CRYPTO_DRIVER_PRESENT
+@@ -188,6 +198,14 @@ static inline psa_status_t psa_driver_wrapper_sign_message(
+             if( status != PSA_ERROR_NOT_SUPPORTED )
+                 return( status );
+ #endif /* PSA_CRYPTO_DRIVER_TEST */
++#if defined(PSA_CRYPTO_DRIVER_PQCP_MLDSA)
++            if( PSA_KEY_TYPE_IS_ML_DSA( psa_get_key_type(attributes) ) )
++            {
++                status = pqcp_mldsa_psa_sign_message( attributes, key_buffer, key_buffer_size, alg, input, input_length, signature, signature_size, signature_length );
++                if( status != PSA_ERROR_NOT_SUPPORTED )
++                    return( status );
++            }
++#endif /* PSA_CRYPTO_DRIVER_PQCP_MLDSA */
+ #if defined(PSA_CRYPTO_DRIVER_CC3XX)
+             status = cc3xx_sign_message(
+                         attributes,
+@@ -276,6 +294,14 @@ static inline psa_status_t psa_driver_wrapper_verify_message(
+             if( status != PSA_ERROR_NOT_SUPPORTED )
+                 return( status );
+ #endif /* PSA_CRYPTO_DRIVER_TEST */
++#if defined(PSA_CRYPTO_DRIVER_PQCP_MLDSA)
++            if( PSA_KEY_TYPE_IS_ML_DSA( psa_get_key_type(attributes) ) )
++            {
++                status = pqcp_mldsa_psa_verify_message( attributes, key_buffer, key_buffer_size, alg, input, input_length, signature, signature_length );
++                if( status != PSA_ERROR_NOT_SUPPORTED )
++                    return( status );
++            }
++#endif /* PSA_CRYPTO_DRIVER_PQCP_MLDSA */
+ #if defined(PSA_CRYPTO_DRIVER_CC3XX)
+             status = cc3xx_verify_message(
+                         attributes,
+@@ -356,6 +382,14 @@ static inline psa_status_t psa_driver_wrapper_sign_hash(
+             if( status != PSA_ERROR_NOT_SUPPORTED )
+                 return( status );
+ #endif /* PSA_CRYPTO_DRIVER_TEST */
++#if defined(PSA_CRYPTO_DRIVER_PQCP_MLDSA)
++            if( PSA_KEY_TYPE_IS_ML_DSA( psa_get_key_type(attributes) ) )
++            {
++                status = pqcp_mldsa_psa_sign_hash( attributes, key_buffer, key_buffer_size, alg, hash, hash_length, signature, signature_size, signature_length );
++                if( status != PSA_ERROR_NOT_SUPPORTED )
++                    return( status );
++            }
++#endif /* PSA_CRYPTO_DRIVER_PQCP_MLDSA */
+ #if defined(PSA_CRYPTO_DRIVER_CC3XX)
+             status = cc3xx_sign_hash( attributes,
+                                       key_buffer,
+@@ -454,6 +488,14 @@ static inline psa_status_t psa_driver_wrapper_verify_hash(
+             if( status != PSA_ERROR_NOT_SUPPORTED )
+                 return( status );
+ #endif /* PSA_CRYPTO_DRIVER_TEST */
++#if defined(PSA_CRYPTO_DRIVER_PQCP_MLDSA)
++            if( PSA_KEY_TYPE_IS_ML_DSA( psa_get_key_type(attributes) ) )
++            {
++                status = pqcp_mldsa_psa_verify_hash( attributes, key_buffer, key_buffer_size, alg, hash, hash_length, signature, signature_length );
++                if( status != PSA_ERROR_NOT_SUPPORTED )
++                    return( status );
++            }
++#endif /* PSA_CRYPTO_DRIVER_PQCP_MLDSA */
+ #if defined(PSA_CRYPTO_DRIVER_CC3XX)
+             status = cc3xx_verify_hash( attributes,
+                                         key_buffer,
+@@ -836,6 +878,15 @@ static inline psa_status_t psa_driver_wrapper_generate_key(
+                 if( status != PSA_ERROR_NOT_SUPPORTED )
+                     break;
+ #endif /* PSA_CRYPTO_DRIVER_TEST */
++#if defined(PSA_CRYPTO_DRIVER_PQCP_MLDSA)
++                if( PSA_KEY_TYPE_IS_ML_DSA( psa_get_key_type(attributes) ) )
++                {
++                    status = pqcp_mldsa_psa_generate_key(
++                        attributes, key_buffer, key_buffer_size,
++                        key_buffer_length );
++                    break;
++                }
++#endif /* PSA_CRYPTO_DRIVER_PQCP_MLDSA */
+ #if defined(PSA_CRYPTO_DRIVER_PQCP_MLKEM)
+                 if( PSA_KEY_TYPE_IS_ML_KEM( psa_get_key_type(attributes) ) )
+                 {
+@@ -948,6 +999,12 @@ static inline psa_status_t psa_driver_wrapper_import_key(
+ #endif
+ 
+ 
++#if defined(PSA_CRYPTO_DRIVER_PQCP_MLDSA)
++            if( PSA_KEY_TYPE_IS_ML_DSA( psa_get_key_type(attributes) ) )
++                return( pqcp_mldsa_psa_import_key( attributes, data, data_length,
++                                                   key_buffer, key_buffer_size,
++                                                   key_buffer_length, bits ) );
++#endif /* PSA_CRYPTO_DRIVER_PQCP_MLDSA */
+ #if defined(PSA_CRYPTO_DRIVER_PQCP_MLKEM)
+             if( PSA_KEY_TYPE_IS_ML_KEM( psa_get_key_type(attributes) ) )
+                 return( pqcp_mlkem_psa_import_key( attributes, data, data_length,
+@@ -1004,6 +1061,12 @@ static inline psa_status_t psa_driver_wrapper_export_key(
+ #if defined(PSA_CRYPTO_DRIVER_TFM_BUILTIN_KEY_LOADER)
+         case TFM_BUILTIN_KEY_LOADER_KEY_LOCATION:
+ #endif /* PSA_CRYPTO_DRIVER_TFM_BUILTIN_KEY_LOADER */
++#if defined(PSA_CRYPTO_DRIVER_PQCP_MLDSA)
++            if( PSA_KEY_TYPE_IS_ML_DSA( psa_get_key_type(attributes) ) )
++                return( pqcp_mldsa_psa_export_key( attributes,
++                                                   key_buffer, key_buffer_size,
++                                                   data, data_size, data_length ) );
++#endif /* PSA_CRYPTO_DRIVER_PQCP_MLDSA */
+ #if defined(PSA_CRYPTO_DRIVER_PQCP_MLKEM)
+             if( PSA_KEY_TYPE_IS_ML_KEM( psa_get_key_type(attributes) ) )
+                 return( pqcp_mlkem_psa_export_key( attributes,
+diff --git a/dispatch/psa_crypto_driver_wrappers_no_static.c b/dispatch/psa_crypto_driver_wrappers_no_static.c
+index 415351a98..54779ba4b 100644
+--- a/dispatch/psa_crypto_driver_wrappers_no_static.c
++++ b/dispatch/psa_crypto_driver_wrappers_no_static.c
+@@ -59,6 +59,16 @@
+ #endif
+ #endif /* PSA_CRYPTO_DRIVER_TFM_BUILTIN_KEY_LOADER */
+ 
++#if defined(PSA_CRYPTO_DRIVER_PQCP_MLDSA)
++#ifndef PSA_CRYPTO_DRIVER_PRESENT
++#define PSA_CRYPTO_DRIVER_PRESENT
++#endif
++#ifndef PSA_CRYPTO_ACCELERATOR_DRIVER_PRESENT
++#define PSA_CRYPTO_ACCELERATOR_DRIVER_PRESENT
++#endif
++#include "pqcp_mldsa_psa_driver.h"
++#endif /* PSA_CRYPTO_DRIVER_PQCP_MLDSA */
++
+ #if defined(PSA_CRYPTO_DRIVER_PQCP_MLKEM)
+ #ifndef PSA_CRYPTO_DRIVER_PRESENT
+ #define PSA_CRYPTO_DRIVER_PRESENT
+@@ -199,6 +209,14 @@ psa_status_t psa_driver_wrapper_export_public_key(
+                 return( status );
+ #endif
+ 
++#if defined(PSA_CRYPTO_DRIVER_PQCP_MLDSA)
++            if( PSA_KEY_TYPE_IS_ML_DSA( psa_get_key_type(attributes) ) )
++                return( pqcp_mldsa_psa_export_public_key( attributes,
++                                                          key_buffer,
++                                                          key_buffer_size,
++                                                          data, data_size,
++                                                          data_length ) );
++#endif /* PSA_CRYPTO_DRIVER_PQCP_MLDSA */
+ #if defined(PSA_CRYPTO_DRIVER_PQCP_MLKEM)
+             if( PSA_KEY_TYPE_IS_ML_KEM( psa_get_key_type(attributes) ) )
+                 return( pqcp_mlkem_psa_export_public_key( attributes,

@@ -1,0 +1,46 @@
+From 68673aeddb2e46243b74bd8ad8a88ab1f3a16c97 Mon Sep 17 00:00:00 2001
+From: atsanak <134981192+atsanak@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 02:27:29 +0200
+Subject: [PATCH 8/9] Accept pure ML-DSA in psa_sign_message and ML-DSA key
+ generation
+
+Pure ML-DSA signs the message without a separate hash, so the
+algorithm check no longer rejects it for psa_sign_message() and
+psa_verify_message(), and rejects it for psa_sign_hash() and
+psa_verify_hash() as the PQC Extension requires. Key generation accepts
+ML-DSA key pairs of 128, 192 and 256 bits when PSA_WANT_ALG_ML_DSA is
+enabled.
+---
+ core/psa_crypto.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/core/psa_crypto.c b/core/psa_crypto.c
+index 78aab75a8..d90ded2ba 100644
+--- a/core/psa_crypto.c
++++ b/core/psa_crypto.c
+@@ -3092,6 +3092,11 @@ static psa_status_t psa_sign_verify_check_alg(int input_is_message,
+      * sign-message which needs to hash first for all algorithms
+      * supported at the moment. */
+ 
++    /* Pure ML-DSA signs the message itself and is message-only. */
++    if (PSA_ALG_IS_ML_DSA(alg)) {
++        return input_is_message ? PSA_SUCCESS : PSA_ERROR_INVALID_ARGUMENT;
++    }
++
+     if (hash_alg == 0 && input_is_message) {
+         return PSA_ERROR_INVALID_ARGUMENT;
+     }
+@@ -8742,6 +8747,13 @@ static psa_status_t psa_validate_key_type_and_size_for_key_generation(
+     } else
+ #endif /* defined(PSA_WANT_KEY_TYPE_DH_KEY_PAIR_GENERATE) */
+ 
++#if defined(PSA_WANT_ALG_ML_DSA)
++    if (type == PSA_KEY_TYPE_ML_DSA_KEY_PAIR) {
++        if (bits != 128 && bits != 192 && bits != 256) {
++            return PSA_ERROR_NOT_SUPPORTED;
++        }
++    } else
++#endif /* defined(PSA_WANT_ALG_ML_DSA) */
+ #if defined(PSA_WANT_ALG_ML_KEM)
+     if (type == PSA_KEY_TYPE_ML_KEM_KEY_PAIR) {
+         if (bits != 512 && bits != 768 && bits != 1024) {
