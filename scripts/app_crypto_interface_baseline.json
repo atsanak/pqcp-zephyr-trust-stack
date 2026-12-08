@@ -1,0 +1,11 @@
+{
+  "allowed_samples": {},
+  "layers": {
+    "adaptive": 0,
+    "channel": 4,
+    "edge": 0,
+    "fleet": 1,
+    "runtime": 28,
+    "sovereign": 0
+  }
+}

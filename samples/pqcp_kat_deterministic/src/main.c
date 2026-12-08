@@ -3,16 +3,19 @@
  *
  * PQCP KAT Deterministic Sample
  *
- * Demonstrates Known Answer Test (KAT) mode using deterministic RNG.
- * This is for testing and ACVP validation only - NOT for production!
+ * Known-answer checks through the PSA Crypto API only. Determinism comes
+ * from the PSA key formats, not from a test RNG: an ML-KEM key pair is
+ * imported as its seed d || z and an ML-DSA key pair as its seed xi, and
+ * PSA_ALG_DETERMINISTIC_ML_DSA signs without randomness. The ML-KEM-768
+ * public key derived from the ACVP keyGen seed must equal the ACVP ek.
  */
 
 #include <zephyr/kernel.h>
 #include <zephyr/sys/printk.h>
-#include <pqcp_zephyr/mlkem.h>
-#include <pqcp_zephyr/mldsa.h>
-#include <pqcp_zephyr/rng.h>
-#include <pqcp_zephyr/bench.h>
+#include <psa/crypto.h>
+
+/* ACVP ML-KEM-768 keyGen vector (tests/ztest_acvp_kat/src/kat_vectors.h). */
+#include "kat_vectors.h"
 
 #include <string.h>
 
@@ -41,238 +44,154 @@ static const uint8_t mldsa_seed[32] = {
     0xb9, 0xba, 0xbb, 0xbc, 0xbd, 0xbe, 0xbf, 0xc0
 };
 
-/* Encapsulation randomness */
-static const uint8_t mlkem_coins[32] = {
-    0xc1, 0xc2, 0xc3, 0xc4, 0xc5, 0xc6, 0xc7, 0xc8,
-    0xc9, 0xca, 0xcb, 0xcc, 0xcd, 0xce, 0xcf, 0xd0,
-    0xd1, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8,
-    0xd9, 0xda, 0xdb, 0xdc, 0xdd, 0xde, 0xdf, 0xe0
-};
 
 /* Test message for signing */
 static const uint8_t test_message[] = "KAT test message for ML-DSA";
 
 /* Counters */
-static int tests_passed = 0;
-static int tests_failed = 0;
+static int tests_passed;
+static int tests_failed;
 
-static void print_hex(const char *label, const uint8_t *data, size_t len)
+static void check(bool ok, const char *pass, const char *fail_msg)
 {
-    printk("%s: ", label);
-    for (size_t i = 0; i < len && i < 32; i++) {
-        printk("%02x", data[i]);
-    }
-    if (len > 32) {
-        printk("...");
-    }
-    printk("\n");
-}
-
-static void test_mlkem_kat(void)
-{
-    printk("\n--- ML-KEM KAT Test ---\n");
-    
-    pqcp_mlkem_level_t level = PQCP_MLKEM_768;
-    
-    static uint8_t pk1[PQCP_MLKEM_PK_SIZE_MAX];
-    static uint8_t sk1[PQCP_MLKEM_SK_SIZE_MAX];
-    static uint8_t pk2[PQCP_MLKEM_PK_SIZE_MAX];
-    static uint8_t sk2[PQCP_MLKEM_SK_SIZE_MAX];
-    static uint8_t ct1[PQCP_MLKEM_CT_SIZE_MAX];
-    static uint8_t ct2[PQCP_MLKEM_CT_SIZE_MAX];
-    static uint8_t ss1[PQCP_MLKEM_SS_SIZE];
-    static uint8_t ss2[PQCP_MLKEM_SS_SIZE];
-    static uint8_t ss3[PQCP_MLKEM_SS_SIZE];
-    
-    /* Generate keypair twice with same seed - should be identical */
-    int ret1 = pqcp_mlkem_keypair_deterministic(level, mlkem_seed, pk1, sk1);
-    int ret2 = pqcp_mlkem_keypair_deterministic(level, mlkem_seed, pk2, sk2);
-    
-    if (ret1 != PQCP_MLKEM_SUCCESS || ret2 != PQCP_MLKEM_SUCCESS) {
-        printk("FAIL: Deterministic keygen failed (ret1=%d, ret2=%d)\n", ret1, ret2);
-        tests_failed++;
-        return;
-    }
-    
-    /* Compare keys */
-    if (memcmp(pk1, pk2, pqcp_mlkem_pk_size(level)) == 0 &&
-        memcmp(sk1, sk2, pqcp_mlkem_sk_size(level)) == 0) {
-        printk("PASS: Deterministic keygen produces identical keys\n");
+    if (ok) {
+        printk("PASS: %s\n", pass);
         tests_passed++;
     } else {
-        printk("FAIL: Deterministic keygen produced different keys\n");
-        tests_failed++;
-    }
-    
-    print_hex("Public key (first 32 bytes)", pk1, 32);
-    
-    /* Encapsulate twice with same coins */
-    ret1 = pqcp_mlkem_encapsulate_deterministic(level, pk1, mlkem_coins, ct1, ss1);
-    ret2 = pqcp_mlkem_encapsulate_deterministic(level, pk1, mlkem_coins, ct2, ss2);
-    
-    if (ret1 != PQCP_MLKEM_SUCCESS || ret2 != PQCP_MLKEM_SUCCESS) {
-        printk("FAIL: Deterministic encaps failed\n");
-        tests_failed++;
-        return;
-    }
-    
-    if (memcmp(ct1, ct2, pqcp_mlkem_ct_size(level)) == 0 &&
-        memcmp(ss1, ss2, PQCP_MLKEM_SS_SIZE) == 0) {
-        printk("PASS: Deterministic encaps produces identical outputs\n");
-        tests_passed++;
-    } else {
-        printk("FAIL: Deterministic encaps produced different outputs\n");
-        tests_failed++;
-    }
-    
-    print_hex("Ciphertext (first 32 bytes)", ct1, 32);
-    print_hex("Shared secret", ss1, PQCP_MLKEM_SS_SIZE);
-    
-    /* Decapsulate and verify shared secret matches */
-    int ret3 = pqcp_mlkem_decapsulate(level, ct1, sk1, ss3);
-    
-    if (ret3 != PQCP_MLKEM_SUCCESS) {
-        printk("FAIL: Decapsulation failed\n");
-        tests_failed++;
-        return;
-    }
-    
-    if (memcmp(ss1, ss3, PQCP_MLKEM_SS_SIZE) == 0) {
-        printk("PASS: Decapsulated shared secret matches encapsulated\n");
-        tests_passed++;
-    } else {
-        printk("FAIL: Shared secrets don't match\n");
+        printk("FAIL: %s\n", fail_msg);
         tests_failed++;
     }
 }
 
-static void test_mldsa_kat(void)
+static size_t unhex(const char *hex, uint8_t *out, size_t max)
 {
-    printk("\n--- ML-DSA KAT Test ---\n");
-    
-    pqcp_mldsa_level_t level = PQCP_MLDSA_65;
-    
-    static uint8_t pk1[PQCP_MLDSA_PK_SIZE_MAX];
-    static uint8_t sk1[PQCP_MLDSA_SK_SIZE_MAX];
-    static uint8_t pk2[PQCP_MLDSA_PK_SIZE_MAX];
-    static uint8_t sk2[PQCP_MLDSA_SK_SIZE_MAX];
-    static uint8_t sig[PQCP_MLDSA_SIG_SIZE_MAX];
-    
-    /* Generate keypair twice with same seed */
-    int ret1 = pqcp_mldsa_keypair_deterministic(level, mldsa_seed, pk1, sk1);
-    int ret2 = pqcp_mldsa_keypair_deterministic(level, mldsa_seed, pk2, sk2);
-    
-    if (ret1 != PQCP_MLDSA_SUCCESS || ret2 != PQCP_MLDSA_SUCCESS) {
-        printk("FAIL: Deterministic keygen failed (ret1=%d, ret2=%d)\n", ret1, ret2);
-        tests_failed++;
-        return;
+    size_t n = strlen(hex) / 2;
+
+    for (size_t i = 0; i < n && i < max; i++) {
+        unsigned int hi = (unsigned int)(hex[2 * i] <= '9' ? hex[2 * i] - '0' :
+                                         (hex[2 * i] | 0x20) - 'a' + 10);
+        unsigned int lo = (unsigned int)(hex[2 * i + 1] <= '9' ? hex[2 * i + 1] - '0' :
+                                         (hex[2 * i + 1] | 0x20) - 'a' + 10);
+        out[i] = (uint8_t)((hi << 4) | lo);
     }
-    
-    if (memcmp(pk1, pk2, pqcp_mldsa_pk_size(level)) == 0 &&
-        memcmp(sk1, sk2, pqcp_mldsa_sk_size(level)) == 0) {
-        printk("PASS: Deterministic keygen produces identical keys\n");
-        tests_passed++;
-    } else {
-        printk("FAIL: Deterministic keygen produced different keys\n");
-        tests_failed++;
-    }
-    
-    print_hex("Public key (first 32 bytes)", pk1, 32);
-    
-    /* Re-seed RNG for signing (ML-DSA sign needs randomness) */
-    uint8_t sign_seed[64];
-    memcpy(sign_seed, mldsa_seed, 32);
-    memset(sign_seed + 32, 0x55, 32);  /* Different padding for sign */
-    pqcp_rng_deterministic_seed(sign_seed, 64);
-    
-    /* Sign message */
-    int ret = pqcp_mldsa_sign(level, sk1,
-                              test_message, sizeof(test_message) - 1,
-                              NULL, 0, sig);
-    
-    /* Reset RNG after signing */
-    pqcp_rng_deterministic_reset();
-    
-    if (ret != PQCP_MLDSA_SUCCESS) {
-        printk("FAIL: Signing failed (ret=%d)\n", ret);
-        tests_failed++;
-        return;
-    }
-    
-    print_hex("Signature (first 32 bytes)", sig, 32);
-    
-    /* Verify signature */
-    ret = pqcp_mldsa_verify(level, pk1,
-                            test_message, sizeof(test_message) - 1,
-                            NULL, 0, sig);
-    
-    if (ret == PQCP_MLDSA_SUCCESS) {
-        printk("PASS: Signature verified successfully\n");
-        tests_passed++;
-    } else {
-        printk("FAIL: Signature verification failed\n");
-        tests_failed++;
-    }
-    
-    /* Verify with wrong key fails */
-    pk1[0] ^= 0x01;  /* Corrupt public key */
-    ret = pqcp_mldsa_verify(level, pk1,
-                            test_message, sizeof(test_message) - 1,
-                            NULL, 0, sig);
-    
-    if (ret == PQCP_MLDSA_ERR_VERIFY) {
-        printk("PASS: Corrupted key correctly rejected\n");
-        tests_passed++;
-    } else {
-        printk("FAIL: Corrupted key not rejected (ret=%d)\n", ret);
-        tests_failed++;
-    }
+    return n;
+}
+
+static psa_key_id_t import(psa_key_type_t type, size_t bits, psa_algorithm_t alg,
+                           psa_key_usage_t usage, const uint8_t *data, size_t len)
+{
+    psa_key_attributes_t a = PSA_KEY_ATTRIBUTES_INIT;
+    psa_key_id_t id = 0;
+
+    psa_set_key_type(&a, type);
+    psa_set_key_bits(&a, bits);
+    psa_set_key_algorithm(&a, alg);
+    psa_set_key_usage_flags(&a, usage);
+    return (psa_import_key(&a, data, len, &id) == PSA_SUCCESS) ? id : 0;
+}
+
+static void test_mlkem(void)
+{
+    static uint8_t pk1[1184], pk2[1184], acvp_pk[1184], ct[1088];
+    uint8_t seed[64], ss1[32], ss2[32];
+    size_t l1 = 0, l2 = 0, ct_len = 0, n;
+    psa_key_attributes_t sa = PSA_KEY_ATTRIBUTES_INIT;
+    psa_key_id_t k1, k2, s1 = 0, s2 = 0;
+
+    printk("\n--- ML-KEM-768 (PSA) ---\n");
+    k1 = import(PSA_KEY_TYPE_ML_KEM_KEY_PAIR, 768, PSA_ALG_ML_KEM,
+                PSA_KEY_USAGE_ENCRYPT | PSA_KEY_USAGE_DECRYPT, mlkem_seed, 64);
+    k2 = import(PSA_KEY_TYPE_ML_KEM_KEY_PAIR, 768, PSA_ALG_ML_KEM,
+                PSA_KEY_USAGE_ENCRYPT, mlkem_seed, 64);
+    check(k1 && k2 && psa_export_public_key(k1, pk1, sizeof(pk1), &l1) == PSA_SUCCESS &&
+          psa_export_public_key(k2, pk2, sizeof(pk2), &l2) == PSA_SUCCESS &&
+          l1 == l2 && memcmp(pk1, pk2, l1) == 0,
+          "Deterministic keygen produces identical keys",
+          "Deterministic keygen produced different keys");
+
+    psa_set_key_type(&sa, PSA_KEY_TYPE_RAW_DATA);
+    psa_set_key_usage_flags(&sa, PSA_KEY_USAGE_EXPORT);
+    check(psa_encapsulate(k2, PSA_ALG_ML_KEM, &sa, &s1, ct, sizeof(ct), &ct_len) ==
+          PSA_SUCCESS &&
+          psa_decapsulate(k1, PSA_ALG_ML_KEM, ct, ct_len, &sa, &s2) == PSA_SUCCESS &&
+          psa_export_key(s1, ss1, sizeof(ss1), &l1) == PSA_SUCCESS &&
+          psa_export_key(s2, ss2, sizeof(ss2), &l2) == PSA_SUCCESS &&
+          memcmp(ss1, ss2, sizeof(ss1)) == 0,
+          "Decapsulated shared secret matches encapsulated",
+          "Shared secrets don't match");
+
+    unhex(MLKEM768_KEYGEN_D_HEX, seed, 32);
+    unhex(MLKEM768_KEYGEN_Z_HEX, seed + 32, 32);
+    n = unhex(MLKEM768_KEYGEN_PK_HEX, acvp_pk, sizeof(acvp_pk));
+    psa_destroy_key(k2);
+    k2 = import(PSA_KEY_TYPE_ML_KEM_KEY_PAIR, 768, PSA_ALG_ML_KEM, PSA_KEY_USAGE_ENCRYPT,
+                seed, sizeof(seed));
+    check(k2 && psa_export_public_key(k2, pk2, sizeof(pk2), &l2) == PSA_SUCCESS &&
+          l2 == n && memcmp(pk2, acvp_pk, n) == 0,
+          "ACVP ML-KEM-768 keyGen ek matches",
+          "ACVP ML-KEM-768 keyGen ek differs");
+    psa_destroy_key(s1);
+    psa_destroy_key(s2);
+    psa_destroy_key(k1);
+    psa_destroy_key(k2);
+}
+
+static void test_mldsa(void)
+{
+    static uint8_t pk[1952], pk2[1952], sig1[3309], sig2[3309];
+    size_t l1 = 0, l2 = 0, s1 = 0, s2 = 0;
+    const psa_algorithm_t alg = PSA_ALG_DETERMINISTIC_ML_DSA;
+    psa_key_id_t k1, k2, pub;
+
+    printk("\n--- ML-DSA-65 (PSA) ---\n");
+    k1 = import(PSA_KEY_TYPE_ML_DSA_KEY_PAIR, 192, alg,
+                PSA_KEY_USAGE_SIGN_MESSAGE | PSA_KEY_USAGE_VERIFY_MESSAGE, mldsa_seed, 32);
+    k2 = import(PSA_KEY_TYPE_ML_DSA_KEY_PAIR, 192, alg, PSA_KEY_USAGE_SIGN_MESSAGE,
+                mldsa_seed, 32);
+    check(k1 && k2 && psa_export_public_key(k1, pk, sizeof(pk), &l1) == PSA_SUCCESS &&
+          psa_export_public_key(k2, pk2, sizeof(pk2), &l2) == PSA_SUCCESS &&
+          l1 == l2 && memcmp(pk, pk2, l1) == 0,
+          "Deterministic keygen produces identical keys",
+          "Deterministic keygen produced different keys");
+
+    check(psa_sign_message(k1, alg, test_message, sizeof(test_message) - 1, sig1,
+                           sizeof(sig1), &s1) == PSA_SUCCESS &&
+          psa_sign_message(k2, alg, test_message, sizeof(test_message) - 1, sig2,
+                           sizeof(sig2), &s2) == PSA_SUCCESS &&
+          s1 == s2 && memcmp(sig1, sig2, s1) == 0,
+          "Deterministic signing produces identical signatures",
+          "Deterministic signing produced different signatures");
+    check(psa_verify_message(k1, alg, test_message, sizeof(test_message) - 1, sig1, s1) ==
+          PSA_SUCCESS, "Signature verified successfully", "Signature verification failed");
+
+    pk[0] ^= 0x01;
+    pub = import(PSA_KEY_TYPE_ML_DSA_PUBLIC_KEY, 192, alg, PSA_KEY_USAGE_VERIFY_MESSAGE,
+                 pk, l1);
+    check(pub && psa_verify_message(pub, alg, test_message, sizeof(test_message) - 1,
+                                    sig1, s1) == PSA_ERROR_INVALID_SIGNATURE,
+          "Corrupted key correctly rejected", "Corrupted key not rejected");
+    psa_destroy_key(pub);
+    psa_destroy_key(k1);
+    psa_destroy_key(k2);
 }
 
 int main(void)
 {
-    printk("\n");
+    printk("\n========================================\n");
+    printk("  PQCP KAT Deterministic Sample (PSA API)\n");
     printk("========================================\n");
-    printk("  PQCP KAT Deterministic Test\n");
-    printk("========================================\n");
-    printk("\nWARNING: This uses deterministic RNG!\n");
-    printk("         NOT FOR PRODUCTION USE!\n");
-    
-    /* Initialize deterministic RNG */
-    int ret = pqcp_rng_init();
-    if (ret != 0) {
-        printk("ERROR: Failed to initialize RNG: %d\n", ret);
+
+    if (psa_crypto_init() != PSA_SUCCESS) {
+        printk("ERROR: psa_crypto_init failed\n");
         return -1;
     }
-    
-    /* Run tests */
-    test_mlkem_kat();
-    test_mldsa_kat();
-    
-    /* Summary */
+    test_mlkem();
+    test_mldsa();
+
     printk("\n========================================\n");
-    printk("  Test Results\n");
+    printk("  KAT Summary\n");
     printk("========================================\n");
     printk("Passed: %d\n", tests_passed);
     printk("Failed: %d\n", tests_failed);
-    printk("Total:  %d\n", tests_passed + tests_failed);
-    
-    if (tests_failed == 0) {
-        printk("\nAll KAT tests PASSED!\n");
-    } else {
-        printk("\nSome tests FAILED!\n");
-    }
-    
-    /* Emit structured metrics for parsing */
-    printk("\n--- Structured Metrics ---\n");
-    PQCP_LOG_STATUS("kat", "mlkem_det_keygen", "MLKEM", 768, tests_failed == 0);
-    PQCP_LOG_STATUS("kat", "mlkem_det_encaps", "MLKEM", 768, tests_failed == 0);
-    PQCP_LOG_STATUS("kat", "mldsa_det_keygen", "MLDSA", 65, tests_failed == 0);
-    PQCP_LOG_STATUS("kat", "mldsa_sign_verify", "MLDSA", 65, tests_failed == 0);
-    PQCP_LOG_METRIC("kat", "summary", "ALL", 0, "passed", tests_passed, "");
-    PQCP_LOG_METRIC("kat", "summary", "ALL", 0, "failed", tests_failed, "");
-    
-    printk("========================================\n");
-    
-    return tests_failed > 0 ? -1 : 0;
+    return tests_failed ? -1 : 0;
 }

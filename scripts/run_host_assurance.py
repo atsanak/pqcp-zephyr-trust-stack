@@ -8,8 +8,8 @@ green job. Needs only Python 3, cmake and a C compiler:
   1. py_compile every script
   2. ztest suites are all registered with twister
   3. declared-but-undefined ratchet, then evidence-coverage ratchet
-  3b. PSA PQC identifiers match the specification; zephyr/patches.yml
-      matches the patch files
+  3b. PSA PQC identifiers match the specification; samples call ML-KEM and
+      ML-DSA through PSA only; zephyr/patches.yml matches the patch files
   4. local tool regression tests
   5. host evidence verifier tests (builds the unmodified firmware verifier)
   6. transparent appraisal receipts: C verifier versus the independent
@@ -48,6 +48,8 @@ def step_commands(output_dir: Path, fuzz_iterations: int) -> list[tuple[str, lis
           "--json", str(output_dir / "evidence_coverage.json")]),
         ("PSA PQC identifiers",
          [py, str(SCRIPTS / "check_psa_pqc_ids.py")]),
+        ("applications use PSA only",
+         [py, str(SCRIPTS / "check_app_crypto_interface.py"), "--check"]),
         ("TF-PSA-Crypto patch manifest",
          [py, str(SCRIPTS / "update_patches_yml.py"), "--check"]),
         ("local tool tests",

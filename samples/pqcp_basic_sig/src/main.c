@@ -3,245 +3,176 @@
  *
  * PQCP Basic Signature Sample
  *
- * Demonstrates ML-DSA digital signatures using the PQCP module.
- * Runs keygen, signing, and verification operations.
+ * ML-DSA through the PSA Crypto API only: psa_generate_key,
+ * psa_sign_message and psa_verify_message with PSA_ALG_ML_DSA. The PQCP
+ * ML-DSA PSA driver (drivers/psa/pqcp_mldsa) does the work.
+ *
+ * The structured "primitive" metrics keep timing the configured ML-DSA
+ * backend through the module benchmark harness; the "psa" metrics time the
+ * same operations through the PSA API.
  */
 
 #include <zephyr/kernel.h>
 #include <zephyr/sys/printk.h>
-#include <pqcp_zephyr/mldsa.h>
-#include <pqcp_zephyr/rng.h>
+#include <psa/crypto.h>
 #include <pqcp_zephyr/bench.h>
-
+#include <pqcp_zephyr/rng.h>
 #include <string.h>
 
-/* Test message */
-static const uint8_t test_message[] = 
+#if defined(CONFIG_PQCP_MLDSA_LEVEL_44) && !defined(CONFIG_PQCP_MLDSA_LEVEL_65) && \
+    !defined(CONFIG_PQCP_MLDSA_LEVEL_87) && !defined(CONFIG_PQCP_MLDSA_MULTI_LEVEL)
+#define SAMPLE_LEVEL 44
+#define SAMPLE_BITS  128
+#elif defined(CONFIG_PQCP_MLDSA_LEVEL_87) && !defined(CONFIG_PQCP_MLDSA_LEVEL_44) && \
+    !defined(CONFIG_PQCP_MLDSA_LEVEL_65) && !defined(CONFIG_PQCP_MLDSA_MULTI_LEVEL)
+#define SAMPLE_LEVEL 87
+#define SAMPLE_BITS  256
+#else
+#define SAMPLE_LEVEL 65
+#define SAMPLE_BITS  192
+#endif
+
+static const uint8_t test_message[] =
     "The quick brown fox jumps over the lazy dog. "
     "This is a test message for ML-DSA signature verification.";
 
-/* Print hex bytes */
 static void print_hex(const char *label, const uint8_t *data, size_t len)
 {
     printk("%s: ", label);
     for (size_t i = 0; i < len && i < 16; i++) {
         printk("%02x", data[i]);
     }
-    if (len > 16) {
-        printk("...");
-    }
-    printk("\n");
+    printk(len > 16 ? "...\n" : "\n");
 }
 
-static pqcp_mldsa_level_t sample_mldsa_level(void)
+static int fail(const char *what, psa_status_t status)
 {
-#if defined(CONFIG_PQCP_MLDSA_MULTI_LEVEL)
-    return PQCP_MLDSA_65;
-#elif defined(CONFIG_PQCP_MLDSA_LEVEL_44) && \
-      !defined(CONFIG_PQCP_MLDSA_LEVEL_65) && \
-      !defined(CONFIG_PQCP_MLDSA_LEVEL_87)
-    return PQCP_MLDSA_44;
-#elif defined(CONFIG_PQCP_MLDSA_LEVEL_87) && \
-      !defined(CONFIG_PQCP_MLDSA_LEVEL_44) && \
-      !defined(CONFIG_PQCP_MLDSA_LEVEL_65)
-    return PQCP_MLDSA_87;
-#else
-    return PQCP_MLDSA_65;
-#endif
+    printk("ERROR: %s failed: %d\n", what, (int)status);
+    return -1;
 }
 
 int main(void)
 {
-    uint64_t keygen_us;
-    uint64_t sign_us;
-    uint64_t verify_us;
-
-    printk("\n");
-    printk("========================================\n");
-    printk("  PQCP Basic ML-DSA Sample\n");
-    printk("========================================\n\n");
-    
-    /* Initialize RNG */
-    int ret = pqcp_rng_init();
-    if (ret != 0) {
-        printk("ERROR: Failed to initialize RNG: %d\n", ret);
-        return -1;
-    }
-    printk("RNG initialized successfully\n");
-    
-    pqcp_mldsa_level_t level = sample_mldsa_level();
-    
-    printk("\nUsing %s\n", pqcp_mldsa_level_name(level));
-    printk("  Public key size: %zu bytes\n", pqcp_mldsa_pk_size(level));
-    printk("  Secret key size: %zu bytes\n", pqcp_mldsa_sk_size(level));
-    printk("  Signature size:  %zu bytes\n\n", pqcp_mldsa_sig_size(level));
-    
-    printk("Message to sign (%zu bytes):\n  \"%s\"\n\n",
-           sizeof(test_message) - 1, test_message);
-    
-    /* Allocate buffers */
-    static uint8_t pk[PQCP_MLDSA_PK_SIZE_MAX];
-    static uint8_t sk[PQCP_MLDSA_SK_SIZE_MAX];
-    static uint8_t sig[PQCP_MLDSA_SIG_SIZE_MAX];
-    
-    /* Initialize benchmark timing */
-    pqcp_bench_init();
-    
-    /* Key Generation */
-    printk("--- Key Generation ---\n");
-    uint64_t start = pqcp_bench_start_timing();
-    
-    ret = pqcp_mldsa_keypair(level, pk, sk);
-    
-    uint64_t keygen_time = pqcp_bench_end_timing(start);
-    keygen_us = pqcp_bench_cycles_to_us(keygen_time);
-    
-    if (ret != PQCP_MLDSA_SUCCESS) {
-        printk("ERROR: Key generation failed: %d\n", ret);
-        return -1;
-    }
-    
-    printk("Key generation completed\n");
-    print_hex("Public key", pk, pqcp_mldsa_pk_size(level));
-    printk("Time: %llu cycles (%llu us)\n\n", keygen_time, keygen_us);
-    
-    /* Signing */
-    printk("--- Signing ---\n");
-    start = pqcp_bench_start_timing();
-    
-    ret = pqcp_mldsa_sign(level, sk, 
-                          test_message, sizeof(test_message) - 1,
-                          NULL, 0,  /* No context */
-                          sig);
-    
-    uint64_t sign_time = pqcp_bench_end_timing(start);
-    sign_us = pqcp_bench_cycles_to_us(sign_time);
-    
-    if (ret != PQCP_MLDSA_SUCCESS) {
-        printk("ERROR: Signing failed: %d\n", ret);
-        return -1;
-    }
-    
-    printk("Signing completed\n");
-    print_hex("Signature", sig, pqcp_mldsa_sig_size(level));
-    printk("Time: %llu cycles (%llu us)\n\n", sign_time, sign_us);
-    
-    /* Verification */
-    printk("--- Verification ---\n");
-    start = pqcp_bench_start_timing();
-    
-    ret = pqcp_mldsa_verify(level, pk,
-                            test_message, sizeof(test_message) - 1,
-                            NULL, 0,
-                            sig);
-    
-    uint64_t verify_time = pqcp_bench_end_timing(start);
-    verify_us = pqcp_bench_cycles_to_us(verify_time);
-    
-    if (ret == PQCP_MLDSA_SUCCESS) {
-        printk("Signature verification: VALID\n");
-    } else if (ret == PQCP_MLDSA_ERR_VERIFY) {
-        printk("Signature verification: INVALID\n");
-        return -1;
-    } else {
-        printk("ERROR: Verification failed: %d\n", ret);
-        return -1;
-    }
-    printk("Time: %llu cycles (%llu us)\n\n", verify_time, verify_us);
-    
-    /* Test with modified message (should fail) */
-    printk("--- Negative Test (modified message) ---\n");
+    static uint8_t pk[PSA_EXPORT_PUBLIC_KEY_MAX_SIZE];
+    static uint8_t sig[PSA_SIGNATURE_MAX_SIZE];
     uint8_t modified_msg[sizeof(test_message)];
+    psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
+    psa_key_id_t key = 0;
+    size_t pk_len = 0, sig_len = 0;
+    psa_status_t status;
+    uint64_t t, keygen_time, sign_time, verify_time;
+
+    printk("\n========================================\n");
+    printk("  PQCP Basic ML-DSA Sample (PSA API)\n");
+    printk("========================================\n\n");
+
+    status = psa_crypto_init();
+    if (status != PSA_SUCCESS) {
+        return fail("psa_crypto_init", status);
+    }
+    printk("PSA Crypto initialized\n");
+    printk("\nUsing ML-DSA-%d (PSA_ALG_ML_DSA, key_bits %d)\n", SAMPLE_LEVEL, SAMPLE_BITS);
+    printk("  Public key size: %u bytes\n", (unsigned)PSA_EXPORT_PUBLIC_KEY_OUTPUT_SIZE(
+               PSA_KEY_TYPE_ML_DSA_KEY_PAIR, SAMPLE_BITS));
+    printk("  Key pair size:   %u bytes (seed xi)\n", (unsigned)PSA_EXPORT_KEY_OUTPUT_SIZE(
+               PSA_KEY_TYPE_ML_DSA_KEY_PAIR, SAMPLE_BITS));
+    printk("  Signature size:  %u bytes\n\n", (unsigned)PSA_SIGN_OUTPUT_SIZE(
+               PSA_KEY_TYPE_ML_DSA_KEY_PAIR, SAMPLE_BITS, PSA_ALG_ML_DSA));
+
+    pqcp_bench_init();
+
+    printk("--- Key Generation ---\n");
+    psa_set_key_type(&attr, PSA_KEY_TYPE_ML_DSA_KEY_PAIR);
+    psa_set_key_bits(&attr, SAMPLE_BITS);
+    psa_set_key_algorithm(&attr, PSA_ALG_ML_DSA);
+    psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_SIGN_MESSAGE | PSA_KEY_USAGE_VERIFY_MESSAGE);
+    t = pqcp_bench_start_timing();
+    status = psa_generate_key(&attr, &key);
+    if (status == PSA_SUCCESS) {
+        status = psa_export_public_key(key, pk, sizeof(pk), &pk_len);
+    }
+    keygen_time = pqcp_bench_end_timing(t);
+    if (status != PSA_SUCCESS) {
+        return fail("Key generation", status);
+    }
+    printk("Key generation completed\n");
+    print_hex("Public key", pk, pk_len);
+
+    printk("\n--- Signing ---\n");
+    printk("Message: \"%s\"\n", (const char *)test_message);
+    t = pqcp_bench_start_timing();
+    status = psa_sign_message(key, PSA_ALG_ML_DSA, test_message, sizeof(test_message) - 1,
+                              sig, sizeof(sig), &sig_len);
+    sign_time = pqcp_bench_end_timing(t);
+    if (status != PSA_SUCCESS) {
+        return fail("Signing", status);
+    }
+    printk("Signing completed\n");
+    print_hex("Signature", sig, sig_len);
+
+    printk("\n--- Verification ---\n");
+    t = pqcp_bench_start_timing();
+    status = psa_verify_message(key, PSA_ALG_ML_DSA, test_message,
+                                sizeof(test_message) - 1, sig, sig_len);
+    verify_time = pqcp_bench_end_timing(t);
+    if (status != PSA_SUCCESS) {
+        printk("FAILURE: Signature verification failed!\n");
+        return -1;
+    }
+    printk("SUCCESS: Signature verified!\n");
+
+    printk("\n--- Tampered Message Test ---\n");
     memcpy(modified_msg, test_message, sizeof(test_message));
-    modified_msg[0] ^= 0x01;  /* Flip one bit */
-    
-    ret = pqcp_mldsa_verify(level, pk,
-                            modified_msg, sizeof(modified_msg) - 1,
-                            NULL, 0,
-                            sig);
-    
-    if (ret == PQCP_MLDSA_ERR_VERIFY) {
-        printk("Modified message correctly rejected!\n\n");
-    } else {
-        printk("WARNING: Modified message not rejected (ret=%d)\n\n", ret);
+    modified_msg[0] ^= 0x01;
+    status = psa_verify_message(key, PSA_ALG_ML_DSA, modified_msg,
+                                sizeof(modified_msg) - 1, sig, sig_len);
+    if (status != PSA_ERROR_INVALID_SIGNATURE) {
+        printk("FAILURE: Tampered message was accepted!\n");
+        return -1;
     }
-    
-    /* Test with context */
-    printk("--- Signing with Context ---\n");
-    const uint8_t ctx[] = "application-context";
-    
-    ret = pqcp_mldsa_sign(level, sk,
-                          test_message, sizeof(test_message) - 1,
-                          ctx, sizeof(ctx) - 1,
-                          sig);
-    
-    if (ret == PQCP_MLDSA_SUCCESS) {
-        printk("Signed with context: \"%s\"\n", ctx);
-        
-        ret = pqcp_mldsa_verify(level, pk,
-                                test_message, sizeof(test_message) - 1,
-                                ctx, sizeof(ctx) - 1,
-                                sig);
-        
-        if (ret == PQCP_MLDSA_SUCCESS) {
-            printk("Verification with context: VALID\n");
-        } else {
-            printk("Verification with context: INVALID\n");
-        }
-        
-        /* Wrong context should fail */
-        const uint8_t wrong_ctx[] = "wrong-context";
-        ret = pqcp_mldsa_verify(level, pk,
-                                test_message, sizeof(test_message) - 1,
-                                wrong_ctx, sizeof(wrong_ctx) - 1,
-                                sig);
-        
-        if (ret == PQCP_MLDSA_ERR_VERIFY) {
-            printk("Wrong context correctly rejected!\n");
-        }
-    }
-    
-    /* Summary */
-    printk("\n--- Summary ---\n");
-    printk("Algorithm: %s\n", pqcp_mldsa_level_name(level));
+    printk("SUCCESS: Tampered message correctly rejected\n");
+    psa_destroy_key(key);
+
+    printk("\n--- Summary (PSA API) ---\n");
+    printk("Algorithm: ML-DSA-%d\n", SAMPLE_LEVEL);
     printk("KeyGen:    %llu cycles\n", keygen_time);
-    printk("           %llu us\n", keygen_us);
     printk("Sign:      %llu cycles\n", sign_time);
-    printk("           %llu us\n", sign_us);
     printk("Verify:    %llu cycles\n", verify_time);
-    printk("           %llu us\n", verify_us);
-    printk("Total:     %llu cycles\n", keygen_time + sign_time + verify_time);
-    printk("           %llu us\n", keygen_us + sign_us + verify_us);
-    
-    /* Stack usage */
-    uint32_t stack = pqcp_bench_get_stack_usage();
-    if (stack > 0) {
-        printk("Stack:     %u bytes\n", stack);
-    }
-    
-    /* Emit structured metrics for parsing */
+
     printk("\n--- Structured Metrics ---\n");
-    PQCP_LOG_CYCLES("primitive", "keygen", "MLDSA", level, keygen_time);
-    PQCP_LOG_TIME_US("primitive", "keygen", "MLDSA", level, keygen_us);
-    PQCP_LOG_CYCLES("primitive", "sign", "MLDSA", level, sign_time);
-    PQCP_LOG_TIME_US("primitive", "sign", "MLDSA", level, sign_us);
-    PQCP_LOG_CYCLES("primitive", "verify", "MLDSA", level, verify_time);
-    PQCP_LOG_TIME_US("primitive", "verify", "MLDSA", level, verify_us);
-    
-    if (stack > 0) {
-        PQCP_LOG_STACK("primitive", "total", "MLDSA", level, stack);
+    PQCP_LOG_CYCLES("psa", "keygen", "MLDSA", SAMPLE_LEVEL, keygen_time);
+    PQCP_LOG_CYCLES("psa", "sign", "MLDSA", SAMPLE_LEVEL, sign_time);
+    PQCP_LOG_CYCLES("psa", "verify", "MLDSA", SAMPLE_LEVEL, verify_time);
+
+#if defined(CONFIG_PQCP_BENCH)
+    {
+        static const char *const ops[3] = { "keygen", "sign", "verify" };
+        const pqcp_bench_config_t cfg = { .iterations = 1, .warmup = 0,
+                                          .use_cycles = 1, .measure_stack = 1 };
+        pqcp_bench_result_t r[3];
+
+        if (pqcp_rng_init() == 0 &&
+            pqcp_bench_mldsa(SAMPLE_LEVEL, sizeof(test_message) - 1, &cfg, r) == 0) {
+            uint32_t stack = 0;
+            for (int i = 0; i < 3; i++) {
+                PQCP_LOG_CYCLES("primitive", ops[i], "MLDSA", SAMPLE_LEVEL, r[i].avg_cycles);
+                PQCP_LOG_TIME_US("primitive", ops[i], "MLDSA", SAMPLE_LEVEL, r[i].avg_us);
+                stack = MAX(stack, r[i].stack_used);
+            }
+            if (stack > 0) {
+                PQCP_LOG_STACK("primitive", "total", "MLDSA", SAMPLE_LEVEL, stack);
+            }
+        }
     }
-    
-    PQCP_LOG_SIZE("primitive", "keygen", "MLDSA", level, "pk_size", pqcp_mldsa_pk_size(level));
-    PQCP_LOG_SIZE("primitive", "keygen", "MLDSA", level, "sk_size", pqcp_mldsa_sk_size(level));
-    PQCP_LOG_SIZE("primitive", "sign", "MLDSA", level, "sig_size", pqcp_mldsa_sig_size(level));
-    PQCP_LOG_SIZE("primitive", "sign", "MLDSA", level, "msg_size", sizeof(test_message) - 1);
-    
-    PQCP_LOG_STATUS("primitive", "complete", "MLDSA", level, 1);
-    
+#endif
+    PQCP_LOG_SIZE("primitive", "keygen", "MLDSA", SAMPLE_LEVEL, "pk_size", pk_len);
+    PQCP_LOG_SIZE("primitive", "sign", "MLDSA", SAMPLE_LEVEL, "sig_size", sig_len);
+    PQCP_LOG_SIZE("primitive", "sign", "MLDSA", SAMPLE_LEVEL, "msg_size",
+                  sizeof(test_message) - 1);
+    PQCP_LOG_STATUS("primitive", "complete", "MLDSA", SAMPLE_LEVEL, 1);
+
     printk("\n========================================\n");
     printk("  Sample completed successfully!\n");
     printk("========================================\n");
-    
     return 0;
 }

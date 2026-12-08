@@ -9,3 +9,5 @@ find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(pqcp_kat_deterministic)
 
 target_sources(app PRIVATE src/main.c)
+# ACVP keyGen vector shared with tests/ztest_acvp_kat.
+target_include_directories(app PRIVATE ${PQCP_LOCAL_MODULE_ROOT}/tests/ztest_acvp_kat/src)
