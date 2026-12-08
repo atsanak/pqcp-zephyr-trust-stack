@@ -718,6 +718,46 @@ def run_core_mldsa_mitigated(args, out: Path, west_root: Path,
     return 1 if failed else 0
 
 
+PSA_APP = "tests/ztest_ct_trace_psa"
+PSA_MARKER = "PQCP_CT_TRACE_APP alg=MLKEM-768-PSA"
+PSA_ALG = "MLKEM-768-PSA"
+
+
+def run_mlkem_psa(args, out: Path, west_root: Path, west_cmd: list, env: dict,
+                  plugin: Path) -> int:
+    """Relational trace of psa_decapsulate(): PSA core, key slot, policy,
+    dispatch, PQCP driver (seed expansion, decapsulation, wipe) and the
+    import of the shared secret as a key, all inside one region."""
+    failed = False
+    for opt in args.opt or ["default", "speed", "debug"]:
+        print(f"[ct-trace] ML-KEM-768 psa_decapsulate, optimisation={opt}")
+        build = out / f"build-psa-{opt}"
+        text = trace_once(MODULE_PATH, build, out / f"trace-psa-{opt}.txt", opt=opt,
+                          west_root=west_root, west_cmd=west_cmd, env=env,
+                          plugin=plugin, timeout=900, app=PSA_APP,
+                          marker=PSA_MARKER, residue=args.residue)
+        if args.residue:
+            report_residue(text, build / "zephyr" / "zephyr.elf", env, PSA_ALG, opt,
+                           "x86_64", ("shared_secret", "work_ct", "seed"))
+        analysis = cta.analyze(cta.parse_trace(text))
+        print(cta.format_marker(analysis, PSA_ALG, opt))
+        print(f"[ct-trace] cross-key distinct={analysis.cross_group_distinct} "
+              f"(public-dependent, informational)")
+        print(f"[ct-trace] insns/region={sorted(analysis.instructions)} "
+              f"div/region={sorted(analysis.ndiv)}")
+        if not analysis.clean:
+            failed = True
+            for channel, index, fingerprint in analysis.divergent[:8]:
+                print(f"[ct-trace] divergent {channel} region={index} {fingerprint}")
+    if failed:
+        print("[ct-trace] FAIL: psa_decapsulate is distinguishable on at least "
+              "one channel")
+        return 1
+    print("[ct-trace] PASS: psa_decapsulate regions are indistinguishable on "
+          "every modelled channel")
+    return 0
+
+
 MLDSA_APP = "tests/ztest_ct_trace_mldsa"
 MLDSA_MARKER = "PQCP_CT_TRACE_APP alg=MLDSA-65"
 
@@ -762,8 +802,11 @@ def main() -> int:
     parser.add_argument("--west")
     parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--qemu-plugin-inc", type=Path)
-    parser.add_argument("--alg", choices=("mlkem", "mldsa"), default="mlkem",
+    parser.add_argument("--alg", choices=("mlkem", "mldsa", "mlkem-psa"),
+                        default="mlkem",
                         help="mlkem: decapsulation (whole-region relation); "
+                             "mlkem-psa: psa_decapsulate() end to end through "
+                             "the PSA core and the PQCP ML-KEM driver; "
                              "mldsa: signing (declassification-aware "
                              "segment relation)")
     parser.add_argument("--target", choices=("x86_64", *CORE_BOARDS),
@@ -883,6 +926,9 @@ def main() -> int:
 
     if args.alg == "mldsa":
         return run_mldsa(args, out, west_root, west_cmd, env, plugin)
+
+    if args.alg == "mlkem-psa":
+        return run_mlkem_psa(args, out, west_root, west_cmd, env, plugin)
 
     failed = False
     for opt in args.opt or ["default", "speed", "debug"]:
