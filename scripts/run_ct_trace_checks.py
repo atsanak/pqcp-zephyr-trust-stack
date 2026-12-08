@@ -758,6 +758,99 @@ def run_mlkem_psa(args, out: Path, west_root: Path, west_cmd: list, env: dict,
     return 0
 
 
+def run_core_mlkem_psa(args, out: Path, west_root: Path, west_cmd: list,
+                       env: dict, plugin: Path) -> int:
+    """psa_decapsulate() on a Cortex-M core: same relation as on x86_64,
+    judged with the core's documented operand-latency model."""
+    target = args.target
+    failed = False
+    for opt in args.opt or ["default", "speed", "debug"]:
+        print(f"[ct-trace] ML-KEM-768 psa_decapsulate on {target} "
+              f"({CORE_BOARDS[target]}), optimisation={opt}")
+        build = out / f"build-psa-{target}-{opt}"
+        text = trace_core(MODULE_PATH, build,
+                          out / f"trace-psa-{target}-{opt}.txt", opt=opt,
+                          target=target, west_root=west_root,
+                          west_cmd=west_cmd, env=env, plugin=plugin,
+                          timeout=1800, app=PSA_APP, marker=PSA_MARKER,
+                          residue=args.residue)
+        if args.residue:
+            report_residue(text, build / "zephyr" / "zephyr.elf", env,
+                           PSA_ALG, opt, target,
+                           ("shared_secret", "work_ct", "seed"))
+        regions = cta.parse_trace(text)
+        analysis = cta.analyze_vlat(
+            regions, cta.parse_vlat(text),
+            long_mul_variable=LONG_MUL_VARIABLE[target])
+        print(cta.format_vlat_marker(analysis, PSA_ALG, opt, target))
+        print(f"[ct-trace] insns/region="
+              f"{sorted({r.insns for r in regions})}")
+        for pc, kind, why in analysis.fail_sites:
+            print(f"[ct-trace] FAIL site {cta.VLAT_KINDS[kind]} at "
+                  f"0x{pc:x}: {why}")
+        if not analysis.clean:
+            failed = True
+    if failed:
+        print(f"[ct-trace] FAIL: psa_decapsulate shows secret-dependent "
+              f"behaviour on {target}")
+        return 1
+    print(f"[ct-trace] PASS: psa_decapsulate is indistinguishable on {target} "
+          f"under the documented latency model")
+    return 0
+
+
+PSA_COST_MARKER = "PQCP_CT_TRACE_APP alg=MLKEM-768-PSA-COST"
+PSA_COST_OPS = {1: "psa_encapsulate(key pair)",
+                2: "psa_encapsulate(public key)",
+                3: "psa_decapsulate(key pair)",
+                4: "mlkem-native enc (direct)",
+                5: "mlkem-native dec (direct)"}
+
+
+def run_mlkem_psa_cost(args, out: Path, west_root: Path, west_cmd: list,
+                       env: dict, plugin: Path) -> int:
+    """Instruction cost of each ML-KEM-768 PSA entry point next to the direct
+    mlkem-native call. Deterministic: same coins and key every repetition,
+    so every repetition of an operation must cost the same."""
+    target = args.target
+    board = "qemu_x86_64" if target == "x86_64" else CORE_BOARDS[target]
+    failed = False
+    for opt in args.opt or ["default"]:
+        print(f"[ct-trace] ML-KEM-768 PSA cost on {target} ({board}), "
+              f"optimisation={opt}")
+        text = trace_once(MODULE_PATH, out / f"build-psa-cost-{target}-{opt}",
+                          out / f"trace-psa-cost-{target}-{opt}.txt", opt=opt,
+                          west_root=west_root, west_cmd=west_cmd, env=env,
+                          plugin=plugin, timeout=1800, app=PSA_APP,
+                          marker=PSA_COST_MARKER, board=board,
+                          extra_cmake=("-DCT_PSA_COST=1",))
+        by_op: dict[int, set] = {}
+        for r in cta.parse_trace(text):
+            by_op.setdefault(r.label >> 8, set()).add(r.insns)
+        if set(by_op) != set(PSA_COST_OPS):
+            print(f"[ct-trace] FAIL: expected ops {sorted(PSA_COST_OPS)}, "
+                  f"got {sorted(by_op)}")
+            failed = True
+            continue
+        cost = {}
+        for op, name in PSA_COST_OPS.items():
+            if len(by_op[op]) != 1:
+                print(f"[ct-trace] FAIL: {name} cost varies between "
+                      f"identical repetitions: {sorted(by_op[op])}")
+                failed = True
+            cost[op] = max(by_op[op])
+            print(f"PQCP_PSA_COST target={target} opt={opt} op=\"{name}\" "
+                  f"insns={cost[op]}")
+        print(f"PQCP_PSA_COST_RATIO target={target} opt={opt} "
+              f"enc_pair_over_pub={cost[1] / cost[2]:.2f} "
+              f"enc_pub_over_direct={cost[2] / cost[4]:.2f} "
+              f"dec_over_direct={cost[3] / cost[5]:.2f}")
+    if failed:
+        return 1
+    print("[ct-trace] PASS: PSA cost regions measured")
+    return 0
+
+
 MLDSA_APP = "tests/ztest_ct_trace_mldsa"
 MLDSA_MARKER = "PQCP_CT_TRACE_APP alg=MLDSA-65"
 
@@ -802,7 +895,7 @@ def main() -> int:
     parser.add_argument("--west")
     parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--qemu-plugin-inc", type=Path)
-    parser.add_argument("--alg", choices=("mlkem", "mldsa", "mlkem-psa"),
+    parser.add_argument("--alg", choices=("mlkem", "mldsa", "mlkem-psa", "mlkem-psa-cost"),
                         default="mlkem",
                         help="mlkem: decapsulation (whole-region relation); "
                              "mlkem-psa: psa_decapsulate() end to end through "
@@ -895,6 +988,12 @@ def main() -> int:
         if args.alg == "mldsa":
             return run_core_mldsa(args, out, west_root, west_cmd, env,
                                   plugin)
+        if args.alg == "mlkem-psa":
+            return run_core_mlkem_psa(args, out, west_root, west_cmd, env,
+                                      plugin)
+        if args.alg == "mlkem-psa-cost":
+            return run_mlkem_psa_cost(args, out, west_root, west_cmd, env,
+                                      plugin)
         return run_core(args, out, west_root, west_cmd, env, plugin)
 
     if args.rediscover and args.alg == "mldsa":
@@ -929,6 +1028,9 @@ def main() -> int:
 
     if args.alg == "mlkem-psa":
         return run_mlkem_psa(args, out, west_root, west_cmd, env, plugin)
+
+    if args.alg == "mlkem-psa-cost":
+        return run_mlkem_psa_cost(args, out, west_root, west_cmd, env, plugin)
 
     failed = False
     for opt in args.opt or ["default", "speed", "debug"]:

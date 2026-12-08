@@ -53,9 +53,34 @@ All runs: Zephyr 4.5.0, SDK 1.0.1 (GCC 14.3), TF-PSA-Crypto 1.1.1 with
   candidate for an upstream hardening discussion (duplicate status checks, as
   this module's `CONFIG_PQCP_FAULT_DUPLICATE` does on the direct path).
 
+### Cortex-M and per-operation cost (2026-12-08)
+
+`run_ct_trace_checks.py --alg mlkem-psa --target cortex-m3|cortex-m4|cortex-m33`
+runs the same relational trace of `psa_decapsulate` on mps2/an385, an386 and
+an521 (default optimisation). All three pass: 48 regions, no failing site,
+one multiply site whose operands vary with the secret but whose latency is
+fixed under the documented core model, as on the direct path. Instruction
+count is constant per key and varies only across keys (public input).
+
+`--alg mlkem-psa-cost` counts instructions per call with fixed key and
+coins (three identical repetitions, which must agree):
+
+| Target | `psa_encapsulate` key pair | `psa_encapsulate` public key | direct enc | `psa_decapsulate` | direct dec |
+|---|---|---|---|---|---|
+| x86_64 | 1,209,374 | 662,082 | 661,292 | 1,361,589 | 813,615 |
+| Cortex-M3 | 2,025,166 | 1,082,016 | 1,080,460 | 2,264,858 | 1,320,734 |
+| Cortex-M4 | 2,020,706 | 1,076,814 | 1,075,258 | 2,257,171 | 1,312,304 |
+| Cortex-M33 | 2,025,166 | 1,082,016 | 1,080,460 | 2,264,858 | 1,320,734 |
+
+Encapsulating to a public key through PSA costs the same as the direct call
+(about 800 to 1,600 instructions of PSA core and dispatch, 0.1%). Encapsulating
+with a key-pair key costs about 1.85x, and decapsulation about 1.7x, because
+the driver re-derives the expanded key from the stored seed on every call.
+A sender normally holds only the peer's public key, so the seed-only
+storage cost falls on the receiver.
+
 ### Limits
 
-QEMU x86_64 only for the PSA trace and fault results; no Cortex-M PSA run
-yet. Host results come from Apple clang. Fault model: one permanent skip or
+The fault results are QEMU x86_64 only. Host results come from Apple clang. Fault model: one permanent skip or
 inverted branch at boot. The ML-DSA differential covers ML-DSA-87, the only
 parameter set TF-PSA-Crypto builds.

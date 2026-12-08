@@ -36,6 +36,9 @@
 /* The driver's own mlkem-native build (low_level_driver), used outside the
  * traced regions to print the expanded key for the residue analysis. */
 int pqcp_psa_mlkem768_keypair_derand(uint8_t *pk, uint8_t *sk, const uint8_t *coins);
+int pqcp_psa_mlkem768_enc_derand(uint8_t *ct, uint8_t *ss, const uint8_t *pk,
+				 const uint8_t *coins);
+int pqcp_psa_mlkem768_dec(uint8_t *ss, const uint8_t *ct, const uint8_t *sk);
 
 static uint8_t seed[64];
 static uint8_t expanded_pk[CT_PK_SIZE];
@@ -88,6 +91,97 @@ static void run_region(uint32_t label)
 	zassert_equal(status, PSA_SUCCESS, "psa_decapsulate: %d", status);
 }
 
+#if defined(CT_PSA_COST)
+/*
+ * Cost mode (-DCT_PSA_COST=1): one region per operation and repetition, so
+ * the plugin's instruction counts give the cost of each PSA entry point
+ * next to the direct mlkem-native call. Region label = (op << 8) | rep.
+ *   1 psa_encapsulate with a key-pair key (seed expanded per call)
+ *   2 psa_encapsulate with a public key (no expansion)
+ *   3 psa_decapsulate with a key-pair key
+ *   4 mlkem-native enc_derand (direct)
+ *   5 mlkem-native dec (direct)
+ */
+#define COST_REPS 3U
+
+ZTEST(pqcp_ct_trace_psa, test_psa_cost_regions)
+{
+	psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
+	psa_key_attributes_t pub_attr = PSA_KEY_ATTRIBUTES_INIT;
+	psa_key_id_t pair = 0;
+	psa_key_id_t pub = 0;
+	psa_key_id_t out = 0;
+	uint8_t coins[32];
+	size_t ct_len = 0;
+	size_t pk_len = 0;
+	psa_status_t st;
+
+	zassert_equal(psa_crypto_init(), PSA_SUCCESS);
+	secret_attr = psa_key_attributes_init();
+	psa_set_key_type(&secret_attr, PSA_KEY_TYPE_RAW_DATA);
+	psa_set_key_usage_flags(&secret_attr, PSA_KEY_USAGE_EXPORT);
+	psa_set_key_type(&attr, PSA_KEY_TYPE_ML_KEM_KEY_PAIR);
+	psa_set_key_bits(&attr, CT_BITS);
+	psa_set_key_algorithm(&attr, PSA_ALG_ML_KEM);
+	psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_ENCRYPT | PSA_KEY_USAGE_DECRYPT);
+	memset(seed, 0x42, sizeof(seed));
+	zassert_equal(psa_import_key(&attr, seed, sizeof(seed), &pair), PSA_SUCCESS);
+	zassert_equal(psa_export_public_key(pair, expanded_pk, sizeof(expanded_pk),
+					    &pk_len), PSA_SUCCESS);
+	psa_set_key_type(&pub_attr, PSA_KEY_TYPE_ML_KEM_PUBLIC_KEY);
+	psa_set_key_bits(&pub_attr, CT_BITS);
+	psa_set_key_algorithm(&pub_attr, PSA_ALG_ML_KEM);
+	psa_set_key_usage_flags(&pub_attr, PSA_KEY_USAGE_ENCRYPT);
+	zassert_equal(psa_import_key(&pub_attr, expanded_pk, pk_len, &pub), PSA_SUCCESS);
+	zassert_equal(pqcp_psa_mlkem768_keypair_derand(expanded_pk, expanded_sk, seed), 0);
+	memset(coins, 0x5A, sizeof(coins));
+
+	for (uint32_t rep = 0U; rep < COST_REPS; ++rep) {
+		unsigned int irq;
+
+		pqcp_mlkem_psa_test_set_coins(coins, sizeof(coins));
+		irq = irq_lock();
+		pqcp_ct_region_begin((1U << 8) | rep);
+		st = psa_encapsulate(pair, PSA_ALG_ML_KEM, &secret_attr, &out,
+				     valid_ct, sizeof(valid_ct), &ct_len);
+		pqcp_ct_region_end((1U << 8) | rep);
+		irq_unlock(irq);
+		zassert_equal(st, PSA_SUCCESS);
+		psa_destroy_key(out);
+
+		pqcp_mlkem_psa_test_set_coins(coins, sizeof(coins));
+		irq = irq_lock();
+		pqcp_ct_region_begin((2U << 8) | rep);
+		st = psa_encapsulate(pub, PSA_ALG_ML_KEM, &secret_attr, &out,
+				     valid_ct, sizeof(valid_ct), &ct_len);
+		pqcp_ct_region_end((2U << 8) | rep);
+		irq_unlock(irq);
+		zassert_equal(st, PSA_SUCCESS);
+		psa_destroy_key(out);
+
+		irq = irq_lock();
+		pqcp_ct_region_begin((3U << 8) | rep);
+		st = psa_decapsulate(pair, PSA_ALG_ML_KEM, valid_ct, ct_len,
+				     &secret_attr, &out);
+		pqcp_ct_region_end((3U << 8) | rep);
+		irq_unlock(irq);
+		zassert_equal(st, PSA_SUCCESS);
+		psa_destroy_key(out);
+
+		irq = irq_lock();
+		pqcp_ct_region_begin((4U << 8) | rep);
+		(void)pqcp_psa_mlkem768_enc_derand(work_ct, shared_secret,
+						   expanded_pk, coins);
+		pqcp_ct_region_end((4U << 8) | rep);
+		pqcp_ct_region_begin((5U << 8) | rep);
+		(void)pqcp_psa_mlkem768_dec(shared_secret, work_ct, expanded_sk);
+		pqcp_ct_region_end((5U << 8) | rep);
+		irq_unlock(irq);
+		zassert_mem_equal(work_ct, valid_ct, sizeof(work_ct));
+	}
+	printk("PQCP_CT_TRACE_APP alg=MLKEM-768-PSA-COST reps=%u\n", COST_REPS);
+}
+#else
 ZTEST(pqcp_ct_trace_psa, test_psa_decap_relational_trace_regions)
 {
 	psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
@@ -161,5 +255,6 @@ ZTEST(pqcp_ct_trace_psa, test_psa_decap_relational_trace_regions)
 	printk("PQCP_CT_TRACE_APP alg=MLKEM-768-PSA keys=%u regions=%u\n",
 	       CT_TRACE_KEYS, CT_TRACE_KEYS * CT_TRACE_CTS);
 }
+#endif /* CT_PSA_COST */
 
 ZTEST_SUITE(pqcp_ct_trace_psa, NULL, NULL, NULL, NULL, NULL);
