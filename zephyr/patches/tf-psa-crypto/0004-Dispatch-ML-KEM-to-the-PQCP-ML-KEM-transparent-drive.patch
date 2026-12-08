@@ -1,0 +1,197 @@
+From 84f62a430d7f7c80df561353912df32868188ae5 Mon Sep 17 00:00:00 2001
+From: atsanak <134981192+atsanak@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 02:12:07 +0200
+Subject: [PATCH 4/6] Dispatch ML-KEM to the PQCP ML-KEM transparent driver
+
+When PSA_CRYPTO_DRIVER_PQCP_MLKEM is defined, route key generation,
+import, export and public-key export of ML-KEM keys to the driver, and
+add psa_driver_wrapper_encapsulate() and psa_driver_wrapper_decapsulate().
+The ML-KEM checks sit before the CC3XX entries, which return
+unconditionally.
+
+Like the CC3XX integration, this edits the generated dispatch files of
+the Zephyr fork directly; the upstream jinja templates carry no
+vendor-specific driver code.
+---
+ dispatch/psa_crypto_driver_wrappers.h         | 102 ++++++++++++++++++
+ .../psa_crypto_driver_wrappers_no_static.c    |  19 ++++
+ 2 files changed, 121 insertions(+)
+
+diff --git a/dispatch/psa_crypto_driver_wrappers.h b/dispatch/psa_crypto_driver_wrappers.h
+index b5496f7c7..51e874059 100644
+--- a/dispatch/psa_crypto_driver_wrappers.h
++++ b/dispatch/psa_crypto_driver_wrappers.h
+@@ -61,6 +61,16 @@
+ #include "tfm_builtin_key_loader.h"
+ #endif /* PSA_CRYPTO_DRIVER_TFM_BUILTIN_KEY_LOADER */
+ 
++#if defined(PSA_CRYPTO_DRIVER_PQCP_MLKEM)
++#ifndef PSA_CRYPTO_DRIVER_PRESENT
++#define PSA_CRYPTO_DRIVER_PRESENT
++#endif
++#ifndef PSA_CRYPTO_ACCELERATOR_DRIVER_PRESENT
++#define PSA_CRYPTO_ACCELERATOR_DRIVER_PRESENT
++#endif
++#include "pqcp_mlkem_psa_driver.h"
++#endif /* PSA_CRYPTO_DRIVER_PQCP_MLKEM */
++
+ #if defined(PSA_CRYPTO_DRIVER_CC3XX)
+ #ifndef PSA_CRYPTO_DRIVER_PRESENT
+ #define PSA_CRYPTO_DRIVER_PRESENT
+@@ -826,6 +836,15 @@ static inline psa_status_t psa_driver_wrapper_generate_key(
+                 if( status != PSA_ERROR_NOT_SUPPORTED )
+                     break;
+ #endif /* PSA_CRYPTO_DRIVER_TEST */
++#if defined(PSA_CRYPTO_DRIVER_PQCP_MLKEM)
++                if( PSA_KEY_TYPE_IS_ML_KEM( psa_get_key_type(attributes) ) )
++                {
++                    status = pqcp_mlkem_psa_generate_key(
++                        attributes, key_buffer, key_buffer_size,
++                        key_buffer_length );
++                    break;
++                }
++#endif /* PSA_CRYPTO_DRIVER_PQCP_MLKEM */
+ #if defined(PSA_CRYPTO_DRIVER_CC3XX)
+                 status = cc3xx_generate_key(
+                     attributes, key_buffer, key_buffer_size,
+@@ -929,6 +948,13 @@ static inline psa_status_t psa_driver_wrapper_import_key(
+ #endif
+ 
+ 
++#if defined(PSA_CRYPTO_DRIVER_PQCP_MLKEM)
++            if( PSA_KEY_TYPE_IS_ML_KEM( psa_get_key_type(attributes) ) )
++                return( pqcp_mlkem_psa_import_key( attributes, data, data_length,
++                                               key_buffer, key_buffer_size,
++                                               key_buffer_length, bits ) );
++#endif /* PSA_CRYPTO_DRIVER_PQCP_MLKEM */
++
+ #endif /* PSA_CRYPTO_ACCELERATOR_DRIVER_PRESENT */
+ 
+             /* Fell through, meaning no accelerator supports this operation */
+@@ -978,6 +1004,12 @@ static inline psa_status_t psa_driver_wrapper_export_key(
+ #if defined(PSA_CRYPTO_DRIVER_TFM_BUILTIN_KEY_LOADER)
+         case TFM_BUILTIN_KEY_LOADER_KEY_LOCATION:
+ #endif /* PSA_CRYPTO_DRIVER_TFM_BUILTIN_KEY_LOADER */
++#if defined(PSA_CRYPTO_DRIVER_PQCP_MLKEM)
++            if( PSA_KEY_TYPE_IS_ML_KEM( psa_get_key_type(attributes) ) )
++                return( pqcp_mlkem_psa_export_key( attributes,
++                                               key_buffer, key_buffer_size,
++                                               data, data_size, data_length ) );
++#endif /* PSA_CRYPTO_DRIVER_PQCP_MLKEM */
+             return( psa_export_key_internal( attributes,
+                                              key_buffer,
+                                              key_buffer_size,
+@@ -3145,6 +3177,76 @@ static inline psa_status_t psa_driver_wrapper_asymmetric_decrypt(
+     }
+ }
+ 
++/*
++ * Key encapsulation (PSA Certified Crypto API 1.4.1, section 10.12)
++ */
++static inline psa_status_t psa_driver_wrapper_encapsulate(
++    const psa_key_attributes_t *attributes,
++    const uint8_t *key_buffer, size_t key_buffer_size,
++    psa_algorithm_t alg,
++    uint8_t *ciphertext, size_t ciphertext_size, size_t *ciphertext_length,
++    uint8_t *shared_secret, size_t shared_secret_size,
++    size_t *shared_secret_length )
++{
++    psa_key_location_t location =
++        PSA_KEY_LIFETIME_GET_LOCATION( psa_get_key_lifetime(attributes) );
++
++    switch( location )
++    {
++        case PSA_KEY_LOCATION_LOCAL_STORAGE:
++#if defined(PSA_CRYPTO_DRIVER_PQCP_MLKEM)
++            if( PSA_ALG_IS_ML_KEM( alg ) )
++                return( pqcp_mlkem_psa_encapsulate( attributes,
++                                                key_buffer, key_buffer_size,
++                                                alg, ciphertext, ciphertext_size,
++                                                ciphertext_length, shared_secret,
++                                                shared_secret_size,
++                                                shared_secret_length ) );
++#endif /* PSA_CRYPTO_DRIVER_PQCP_MLKEM */
++            /* No built-in key encapsulation. */
++            (void) key_buffer; (void) key_buffer_size; (void) alg;
++            (void) ciphertext; (void) ciphertext_size; (void) ciphertext_length;
++            (void) shared_secret; (void) shared_secret_size;
++            (void) shared_secret_length;
++            return( PSA_ERROR_NOT_SUPPORTED );
++        default:
++            return( PSA_ERROR_INVALID_ARGUMENT );
++    }
++}
++
++static inline psa_status_t psa_driver_wrapper_decapsulate(
++    const psa_key_attributes_t *attributes,
++    const uint8_t *key_buffer, size_t key_buffer_size,
++    psa_algorithm_t alg,
++    const uint8_t *ciphertext, size_t ciphertext_length,
++    uint8_t *shared_secret, size_t shared_secret_size,
++    size_t *shared_secret_length )
++{
++    psa_key_location_t location =
++        PSA_KEY_LIFETIME_GET_LOCATION( psa_get_key_lifetime(attributes) );
++
++    switch( location )
++    {
++        case PSA_KEY_LOCATION_LOCAL_STORAGE:
++#if defined(PSA_CRYPTO_DRIVER_PQCP_MLKEM)
++            if( PSA_ALG_IS_ML_KEM( alg ) )
++                return( pqcp_mlkem_psa_decapsulate( attributes,
++                                                key_buffer, key_buffer_size,
++                                                alg, ciphertext, ciphertext_length,
++                                                shared_secret, shared_secret_size,
++                                                shared_secret_length ) );
++#endif /* PSA_CRYPTO_DRIVER_PQCP_MLKEM */
++            /* No built-in key encapsulation. */
++            (void) key_buffer; (void) key_buffer_size; (void) alg;
++            (void) ciphertext; (void) ciphertext_length;
++            (void) shared_secret; (void) shared_secret_size;
++            (void) shared_secret_length;
++            return( PSA_ERROR_NOT_SUPPORTED );
++        default:
++            return( PSA_ERROR_INVALID_ARGUMENT );
++    }
++}
++
+ static inline psa_status_t psa_driver_wrapper_key_agreement(
+     const psa_key_attributes_t *attributes,
+     const uint8_t *key_buffer,
+diff --git a/dispatch/psa_crypto_driver_wrappers_no_static.c b/dispatch/psa_crypto_driver_wrappers_no_static.c
+index 40145b92d..415351a98 100644
+--- a/dispatch/psa_crypto_driver_wrappers_no_static.c
++++ b/dispatch/psa_crypto_driver_wrappers_no_static.c
+@@ -59,6 +59,16 @@
+ #endif
+ #endif /* PSA_CRYPTO_DRIVER_TFM_BUILTIN_KEY_LOADER */
+ 
++#if defined(PSA_CRYPTO_DRIVER_PQCP_MLKEM)
++#ifndef PSA_CRYPTO_DRIVER_PRESENT
++#define PSA_CRYPTO_DRIVER_PRESENT
++#endif
++#ifndef PSA_CRYPTO_ACCELERATOR_DRIVER_PRESENT
++#define PSA_CRYPTO_ACCELERATOR_DRIVER_PRESENT
++#endif
++#include "pqcp_mlkem_psa_driver.h"
++#endif /* PSA_CRYPTO_DRIVER_PQCP_MLKEM */
++
+ #if defined(PSA_CRYPTO_DRIVER_CC3XX)
+ #ifndef PSA_CRYPTO_DRIVER_PRESENT
+ #define PSA_CRYPTO_DRIVER_PRESENT
+@@ -189,6 +199,15 @@ psa_status_t psa_driver_wrapper_export_public_key(
+                 return( status );
+ #endif
+ 
++#if defined(PSA_CRYPTO_DRIVER_PQCP_MLKEM)
++            if( PSA_KEY_TYPE_IS_ML_KEM( psa_get_key_type(attributes) ) )
++                return( pqcp_mlkem_psa_export_public_key( attributes,
++                                                      key_buffer,
++                                                      key_buffer_size,
++                                                      data, data_size,
++                                                      data_length ) );
++#endif /* PSA_CRYPTO_DRIVER_PQCP_MLKEM */
++
+ #if defined(PSA_CRYPTO_DRIVER_CC3XX)
+             status = cc3xx_export_public_key(
+                          attributes,

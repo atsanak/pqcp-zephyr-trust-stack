@@ -1,0 +1,53 @@
+From ebfdf7f9e6f79897a79807cecf492849e6626b73 Mon Sep 17 00:00:00 2001
+From: atsanak <134981192+atsanak@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 02:10:45 +0200
+Subject: [PATCH 2/6] Add the PSA_WANT_ALG_ML_KEM configuration option
+
+ML-KEM has no built-in implementation, so enabling it requires a
+transparent driver that declares MBEDTLS_PSA_ACCEL_ALG_ML_KEM. The
+configuration check rejects PSA_WANT_ALG_ML_KEM without one.
+---
+ core/tf_psa_crypto_check_config.h |  4 ++++
+ include/psa/crypto_config.h       | 15 +++++++++++++++
+ 2 files changed, 19 insertions(+)
+
+diff --git a/core/tf_psa_crypto_check_config.h b/core/tf_psa_crypto_check_config.h
+index 5b6b35bf2..0fc844404 100644
+--- a/core/tf_psa_crypto_check_config.h
++++ b/core/tf_psa_crypto_check_config.h
+@@ -594,5 +594,9 @@
+ #error "PSA_WANT_ECC_SECP_R1_192 and PSA_WANT_ECC_SECP_K1_192 are no longer supported"
+ #endif
+ 
++#if defined(PSA_WANT_ALG_ML_KEM) && !defined(MBEDTLS_PSA_ACCEL_ALG_ML_KEM)
++#error "PSA_WANT_ALG_ML_KEM requires a driver that declares MBEDTLS_PSA_ACCEL_ALG_ML_KEM"
++#endif
++
+ /* *INDENT-ON* */
+ #endif /* TF_PSA_CRYPTO_TF_PSA_CRYPTO_CHECK_CONFIG_H */
+diff --git a/include/psa/crypto_config.h b/include/psa/crypto_config.h
+index 36d218db1..6e590c0b9 100644
+--- a/include/psa/crypto_config.h
++++ b/include/psa/crypto_config.h
+@@ -2044,6 +2044,21 @@
+  */
+ //#define TF_PSA_CRYPTO_PQCP_MLDSA_87_ENABLED
+ 
++/**
++ * \def PSA_WANT_ALG_ML_KEM
++ *
++ * Enable ML-KEM (FIPS 203): the key types #PSA_KEY_TYPE_ML_KEM_KEY_PAIR and
++ * #PSA_KEY_TYPE_ML_KEM_PUBLIC_KEY, and psa_encapsulate() / psa_decapsulate()
++ * with #PSA_ALG_ML_KEM.
++ *
++ * There is no built-in implementation. A transparent driver must provide it
++ * and declare MBEDTLS_PSA_ACCEL_ALG_ML_KEM, for example the PQCP ML-KEM
++ * driver (PSA_CRYPTO_DRIVER_PQCP_MLKEM), which wraps mlkem-native.
++ *
++ * Uncomment to enable ML-KEM through a driver.
++ */
++//#define PSA_WANT_ALG_ML_KEM                     1
++
+ /** \} name SECTION: Builtin drivers */
+ 
+ /* Do not enable except for testing. Will be removed in a future minor version.

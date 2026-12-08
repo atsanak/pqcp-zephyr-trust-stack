@@ -1,0 +1,250 @@
+From 037196e42e4c9fa26ac6e840670c54f09c0983e6 Mon Sep 17 00:00:00 2001
+From: atsanak <134981192+atsanak@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 02:12:56 +0200
+Subject: [PATCH 5/6] Add psa_encapsulate() and psa_decapsulate()
+
+Implement the key-encapsulation functions of the PSA Certified Crypto
+API 1.4.1, section 10.12.2: psa_encapsulate() needs
+PSA_KEY_USAGE_ENCRYPT and accepts a public key or a key pair,
+psa_decapsulate() needs PSA_KEY_USAGE_DECRYPT and a key pair. The shared
+secret goes straight from the driver into a new key with the caller's
+attributes, after the key slot is released, and the stack copy is wiped.
+
+Also accept ML-KEM key-pair generation for 512, 768 and 1024 bits when
+PSA_WANT_ALG_ML_KEM is enabled.
+---
+ core/psa_crypto.c    | 128 +++++++++++++++++++++++++++++++++++++++++++
+ include/psa/crypto.h |  74 +++++++++++++++++++++++++
+ 2 files changed, 202 insertions(+)
+
+diff --git a/core/psa_crypto.c b/core/psa_crypto.c
+index cd544b529..78aab75a8 100644
+--- a/core/psa_crypto.c
++++ b/core/psa_crypto.c
+@@ -8227,6 +8227,126 @@ static psa_status_t validate_key_agreement_params(const psa_key_attributes_t *at
+     return PSA_SUCCESS;
+ }
+ 
++/****************************************************************/
++/* Key encapsulation */
++/****************************************************************/
++
++/* Largest shared secret of any supported key-encapsulation algorithm. */
++#define PSA_KEM_SHARED_SECRET_MAX_SIZE 32u
++
++psa_status_t psa_encapsulate(mbedtls_svc_key_id_t key,
++                             psa_algorithm_t alg,
++                             const psa_key_attributes_t *attributes,
++                             mbedtls_svc_key_id_t *output_key,
++                             uint8_t *ciphertext_external,
++                             size_t ciphertext_size,
++                             size_t *ciphertext_length)
++{
++    psa_status_t status = PSA_ERROR_CORRUPTION_DETECTED;
++    psa_status_t unlock_status = PSA_ERROR_CORRUPTION_DETECTED;
++    psa_key_slot_t *slot = NULL;
++    uint8_t shared_secret[PSA_KEM_SHARED_SECRET_MAX_SIZE];
++    size_t shared_secret_length = 0;
++    LOCAL_OUTPUT_DECLARE(ciphertext_external, ciphertext);
++
++    *output_key = MBEDTLS_SVC_KEY_ID_INIT;
++    *ciphertext_length = 0;
++
++    if (!PSA_ALG_IS_KEY_ENCAPSULATION(alg)) {
++        return PSA_ERROR_INVALID_ARGUMENT;
++    }
++
++    status = psa_get_and_lock_transparent_key_slot_with_policy(
++        key, &slot, PSA_KEY_USAGE_ENCRYPT, alg);
++    if (status != PSA_SUCCESS) {
++        return status;
++    }
++
++    if (!PSA_KEY_TYPE_IS_ASYMMETRIC(slot->attr.type)) {
++        status = PSA_ERROR_INVALID_ARGUMENT;
++        goto exit;
++    }
++
++    LOCAL_OUTPUT_ALLOC(ciphertext_external, ciphertext_size, ciphertext);
++    status = psa_driver_wrapper_encapsulate(&slot->attr,
++                                            slot->key.data, slot->key.bytes,
++                                            alg,
++                                            ciphertext, ciphertext_size,
++                                            ciphertext_length,
++                                            shared_secret, sizeof(shared_secret),
++                                            &shared_secret_length);
++
++exit:
++    unlock_status = psa_unregister_read_under_mutex(slot);
++    if (status == PSA_SUCCESS) {
++        status = unlock_status;
++    }
++    if (status == PSA_SUCCESS) {
++        /* Import after releasing the slot, as psa_key_agreement() does. */
++        status = psa_import_key(attributes, shared_secret,
++                                shared_secret_length, output_key);
++    }
++    mbedtls_platform_zeroize(shared_secret, sizeof(shared_secret));
++    if (status != PSA_SUCCESS) {
++        *ciphertext_length = 0;
++    }
++    LOCAL_OUTPUT_FREE(ciphertext_external, ciphertext);
++    return status;
++}
++
++psa_status_t psa_decapsulate(mbedtls_svc_key_id_t key,
++                             psa_algorithm_t alg,
++                             const uint8_t *ciphertext_external,
++                             size_t ciphertext_length,
++                             const psa_key_attributes_t *attributes,
++                             mbedtls_svc_key_id_t *output_key)
++{
++    psa_status_t status = PSA_ERROR_CORRUPTION_DETECTED;
++    psa_status_t unlock_status = PSA_ERROR_CORRUPTION_DETECTED;
++    psa_key_slot_t *slot = NULL;
++    uint8_t shared_secret[PSA_KEM_SHARED_SECRET_MAX_SIZE];
++    size_t shared_secret_length = 0;
++    LOCAL_INPUT_DECLARE(ciphertext_external, ciphertext);
++
++    *output_key = MBEDTLS_SVC_KEY_ID_INIT;
++
++    if (!PSA_ALG_IS_KEY_ENCAPSULATION(alg)) {
++        return PSA_ERROR_INVALID_ARGUMENT;
++    }
++
++    status = psa_get_and_lock_transparent_key_slot_with_policy(
++        key, &slot, PSA_KEY_USAGE_DECRYPT, alg);
++    if (status != PSA_SUCCESS) {
++        return status;
++    }
++
++    if (!PSA_KEY_TYPE_IS_KEY_PAIR(slot->attr.type)) {
++        status = PSA_ERROR_INVALID_ARGUMENT;
++        goto exit;
++    }
++
++    LOCAL_INPUT_ALLOC(ciphertext_external, ciphertext_length, ciphertext);
++    status = psa_driver_wrapper_decapsulate(&slot->attr,
++                                            slot->key.data, slot->key.bytes,
++                                            alg,
++                                            ciphertext, ciphertext_length,
++                                            shared_secret, sizeof(shared_secret),
++                                            &shared_secret_length);
++
++exit:
++    unlock_status = psa_unregister_read_under_mutex(slot);
++    if (status == PSA_SUCCESS) {
++        status = unlock_status;
++    }
++    if (status == PSA_SUCCESS) {
++        status = psa_import_key(attributes, shared_secret,
++                                shared_secret_length, output_key);
++    }
++    mbedtls_platform_zeroize(shared_secret, sizeof(shared_secret));
++    LOCAL_INPUT_FREE(ciphertext_external, ciphertext);
++    return status;
++}
++
+ psa_status_t psa_key_agreement(mbedtls_svc_key_id_t private_key,
+                                const uint8_t *peer_key,
+                                size_t peer_key_length,
+@@ -8621,6 +8741,14 @@ static psa_status_t psa_validate_key_type_and_size_for_key_generation(
+         }
+     } else
+ #endif /* defined(PSA_WANT_KEY_TYPE_DH_KEY_PAIR_GENERATE) */
++
++#if defined(PSA_WANT_ALG_ML_KEM)
++    if (type == PSA_KEY_TYPE_ML_KEM_KEY_PAIR) {
++        if (bits != 512 && bits != 768 && bits != 1024) {
++            return PSA_ERROR_NOT_SUPPORTED;
++        }
++    } else
++#endif /* defined(PSA_WANT_ALG_ML_KEM) */
+     {
+         return PSA_ERROR_NOT_SUPPORTED;
+     }
+diff --git a/include/psa/crypto.h b/include/psa/crypto.h
+index f96e17d11..219746921 100644
+--- a/include/psa/crypto.h
++++ b/include/psa/crypto.h
+@@ -4446,6 +4446,80 @@ psa_status_t psa_key_agreement(mbedtls_svc_key_id_t private_key,
+                                psa_algorithm_t alg,
+                                const psa_key_attributes_t *attributes,
+                                mbedtls_svc_key_id_t *key);
++
++/**@}*/
++
++/** \defgroup key_encapsulation Key encapsulation
++ * @{
++ */
++
++/** Use a public key to generate a new shared secret key and an associated
++ * ciphertext.
++ *
++ * PSA Certified Crypto API 1.4.1, section 10.12.2. The shared secret is
++ * imported as a new key with the attributes in \p attributes; its type and
++ * policy are taken from there, and its size is the shared-secret size of
++ * \p alg (256 bits for #PSA_ALG_ML_KEM). The key needs
++ * #PSA_KEY_USAGE_ENCRYPT.
++ *
++ * \param key                Identifier of the key to use: a public key or
++ *                           a key pair compatible with \p alg.
++ * \param alg                The key-encapsulation algorithm
++ *                           (#PSA_ALG_IS_KEY_ENCAPSULATION(\p alg) is true).
++ * \param[in] attributes     The attributes for the new shared secret key.
++ * \param[out] output_key    On success, the identifier of the new key.
++ * \param[out] ciphertext    Buffer for the ciphertext.
++ * \param ciphertext_size    Size of \p ciphertext in bytes; see
++ *                           #PSA_ENCAPSULATE_CIPHERTEXT_SIZE.
++ * \param[out] ciphertext_length  On success, the ciphertext length.
++ *
++ * \retval #PSA_SUCCESS \emptydescription
++ * \retval #PSA_ERROR_NOT_PERMITTED
++ *         The key does not have #PSA_KEY_USAGE_ENCRYPT or does not permit
++ *         \p alg.
++ * \retval #PSA_ERROR_INVALID_ARGUMENT
++ *         \p alg is not a key-encapsulation algorithm, or \p key or
++ *         \p attributes are not compatible with it.
++ * \retval #PSA_ERROR_BUFFER_TOO_SMALL \emptydescription
++ * \retval #PSA_ERROR_NOT_SUPPORTED \emptydescription
++ * \retval #PSA_ERROR_BAD_STATE
++ *         The library has not been previously initialized by psa_crypto_init().
++ */
++psa_status_t psa_encapsulate(mbedtls_svc_key_id_t key,
++                             psa_algorithm_t alg,
++                             const psa_key_attributes_t *attributes,
++                             mbedtls_svc_key_id_t *output_key,
++                             uint8_t *ciphertext,
++                             size_t ciphertext_size,
++                             size_t *ciphertext_length);
++
++/** Use a private key to decapsulate a shared secret key from a ciphertext.
++ *
++ * PSA Certified Crypto API 1.4.1, section 10.12.2. The key must be a key
++ * pair with #PSA_KEY_USAGE_DECRYPT. For #PSA_ALG_ML_KEM an invalid
++ * ciphertext is not reported: implicit rejection yields an unrelated
++ * shared secret.
++ *
++ * \param key                Identifier of the key pair to use.
++ * \param alg                The key-encapsulation algorithm.
++ * \param[in] ciphertext     The ciphertext.
++ * \param ciphertext_length  Size of \p ciphertext in bytes.
++ * \param[in] attributes     The attributes for the new shared secret key.
++ * \param[out] output_key    On success, the identifier of the new key.
++ *
++ * \retval #PSA_SUCCESS \emptydescription
++ * \retval #PSA_ERROR_NOT_PERMITTED \emptydescription
++ * \retval #PSA_ERROR_INVALID_ARGUMENT \emptydescription
++ * \retval #PSA_ERROR_NOT_SUPPORTED \emptydescription
++ * \retval #PSA_ERROR_BAD_STATE
++ *         The library has not been previously initialized by psa_crypto_init().
++ */
++psa_status_t psa_decapsulate(mbedtls_svc_key_id_t key,
++                             psa_algorithm_t alg,
++                             const uint8_t *ciphertext,
++                             size_t ciphertext_length,
++                             const psa_key_attributes_t *attributes,
++                             mbedtls_svc_key_id_t *output_key);
+ /**@}*/
+ 
+ /** \defgroup random Random generation
