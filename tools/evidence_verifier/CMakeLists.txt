@@ -22,17 +22,18 @@ if(PQCP_VERIFIER_SANITIZE)
 endif()
 
 set(PQCP_MODULE_ROOT "${CMAKE_CURRENT_LIST_DIR}/../..")
+include("${CMAKE_CURRENT_LIST_DIR}/../cmake/pqcp_mldsa_native.cmake")
 
 # mldsa-native single-compilation-unit host build, ML-DSA-65 only. Built as
 # its own library without -Werror: it is vendored upstream code compiled with
 # the same MLDSA_MODE/parameter-set defines the firmware build uses.
 add_library(mldsa65_host STATIC
-    ${PQCP_MODULE_ROOT}/ext/mldsa-native/mldsa/mldsa_native.c
+    ${PQCP_MLDSA_NATIVE_DIR}/mldsa/mldsa_native.c
     src/host_randombytes.c
 )
 target_include_directories(mldsa65_host PUBLIC
-    ${PQCP_MODULE_ROOT}/ext/mldsa-native
-    ${PQCP_MODULE_ROOT}/ext/mldsa-native/mldsa
+    ${PQCP_MLDSA_NATIVE_DIR}
+    ${PQCP_MLDSA_NATIVE_DIR}/mldsa
 )
 target_compile_definitions(mldsa65_host PUBLIC
     MLDSA_MODE=3

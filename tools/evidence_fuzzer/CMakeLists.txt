@@ -17,15 +17,16 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 option(PQCP_FUZZ_SANITIZE "Build the fuzzer with ASan+UBSan" ON)
 
 set(PQCP_MODULE_ROOT "${CMAKE_CURRENT_LIST_DIR}/../..")
+include("${CMAKE_CURRENT_LIST_DIR}/../cmake/pqcp_mldsa_native.cmake")
 set(PQCP_VERIFIER_DIR "${CMAKE_CURRENT_LIST_DIR}/../evidence_verifier")
 
 add_library(mldsa65_fuzz STATIC
-    ${PQCP_MODULE_ROOT}/ext/mldsa-native/mldsa/mldsa_native.c
+    ${PQCP_MLDSA_NATIVE_DIR}/mldsa/mldsa_native.c
     ${PQCP_VERIFIER_DIR}/src/host_randombytes.c
 )
 target_include_directories(mldsa65_fuzz PUBLIC
-    ${PQCP_MODULE_ROOT}/ext/mldsa-native
-    ${PQCP_MODULE_ROOT}/ext/mldsa-native/mldsa
+    ${PQCP_MLDSA_NATIVE_DIR}
+    ${PQCP_MLDSA_NATIVE_DIR}/mldsa
 )
 target_compile_definitions(mldsa65_fuzz PUBLIC
     MLDSA_MODE=3
