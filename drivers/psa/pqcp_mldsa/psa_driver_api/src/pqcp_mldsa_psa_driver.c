@@ -26,7 +26,6 @@
 typedef struct {
     size_t bits;
     size_t pk_size;
-    size_t sk_size;
     size_t sig_size;
     int (*keypair)(uint8_t *pk, uint8_t *sk, const uint8_t *seed);
     int (*sign)(uint8_t *sig, size_t *siglen, const uint8_t *m, size_t mlen,
@@ -70,9 +69,9 @@ MLDSA_ADAPT(65)
 MLDSA_ADAPT(87)
 
 static const mldsa_params_t mldsa_params[] = {
-    { 128, 1312, 2560, 2420, kp_44, sg_44, vf_44, sph_44, vph_44 },
-    { 192, 1952, 4032, 3309, kp_65, sg_65, vf_65, sph_65, vph_65 },
-    { 256, 2592, 4896, 4627, kp_87, sg_87, vf_87, sph_87, vph_87 },
+    { 128, 1312, 2420, kp_44, sg_44, vf_44, sph_44, vph_44 },
+    { 192, 1952, 3309, kp_65, sg_65, vf_65, sph_65, vph_65 },
+    { 256, 2592, 4627, kp_87, sg_87, vf_87, sph_87, vph_87 },
 };
 
 static const mldsa_params_t *mldsa_params_for(size_t bits, psa_key_type_t type,

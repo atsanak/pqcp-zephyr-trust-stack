@@ -27,7 +27,6 @@
 typedef struct {
     size_t bits;
     size_t pk_size;
-    size_t sk_size;
     size_t ct_size;
     int (*keypair_derand)(uint8_t *pk, uint8_t *sk, const uint8_t *coins);
     int (*enc_derand)(uint8_t *ct, uint8_t *ss, const uint8_t *pk,
@@ -53,9 +52,9 @@ MLKEM_ADAPT(768)
 MLKEM_ADAPT(1024)
 
 static const mlkem_params_t mlkem_params[] = {
-    { 512,  800,  1632, 768,  kp_512,  enc_512,  dec_512,  chk_512  },
-    { 768,  1184, 2400, 1088, kp_768,  enc_768,  dec_768,  chk_768  },
-    { 1024, 1568, 3168, 1568, kp_1024, enc_1024, dec_1024, chk_1024 },
+    { 512,  800,  768,  kp_512,  enc_512,  dec_512,  chk_512  },
+    { 768,  1184, 1088, kp_768,  enc_768,  dec_768,  chk_768  },
+    { 1024, 1568, 1568, kp_1024, enc_1024, dec_1024, chk_1024 },
 };
 
 static const mlkem_params_t *mlkem_params_for_bits(size_t bits)

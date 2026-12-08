@@ -220,6 +220,13 @@ def build_report(root: Path) -> dict:
     owner: dict[str, str] = {}
     for source in c_sources:
         text = read_text(source)
+        # A module that pulls in another C file (the historical entry points
+        # src/crypto/psa_ml*_driver.c include drivers/psa/*/...c) defines
+        # what that file defines.
+        for inc in re.findall(r'^\s*#\s*include\s+"([^"]+\.c)"', text, re.M):
+            included = (source.parent / inc).resolve()
+            if included.is_file() and root.resolve() in included.parents:
+                text += "\n" + read_text(included)
         symbols = defined_symbols(text)
         raw[source.stem] = {"text": text, "symbols": symbols,
                             "idents": referenced_symbols(text)}

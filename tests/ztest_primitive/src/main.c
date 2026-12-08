@@ -332,6 +332,27 @@ ZTEST(pqcp_primitive, test_psa_mlkem_seed_export)
     psa_destroy_key(key);
 }
 
+#include <pqcp_mlkem_psa_driver.h>
+
+ZTEST(pqcp_primitive, test_psa_mlkem_driver_import_validation)
+{
+    psa_key_attributes_t a = PSA_KEY_ATTRIBUTES_INIT;
+    uint8_t seed[64] = { 2 };
+    uint8_t buf[64];
+    size_t len = 0, bits = 0;
+
+    psa_set_key_type(&a, PSA_KEY_TYPE_ML_KEM_KEY_PAIR);
+    psa_set_key_bits(&a, 1024);
+    zassert_equal(pqcp_mlkem_psa_import_key(&a, seed, sizeof(seed), buf, sizeof(buf),
+                                            &len, &bits), PSA_SUCCESS);
+    zassert_equal(len, 64U);
+    zassert_equal(bits, 1024U);
+    psa_set_key_bits(&a, 0);
+    zassert_equal(pqcp_mlkem_psa_import_key(&a, seed, sizeof(seed), buf, sizeof(buf),
+                                            &len, &bits), PSA_ERROR_INVALID_ARGUMENT,
+                  "a seed alone does not identify the parameter set");
+}
+
 #endif /* CONFIG_PQCP_PSA_DRIVER_MLKEM */
 
 #ifdef CONFIG_PQCP_PSA_DRIVER_MLDSA
@@ -439,6 +460,32 @@ ZTEST(pqcp_primitive, test_psa_mldsa_policy)
                                 sizeof(psa_signature), &sig_len),
                   PSA_ERROR_INVALID_ARGUMENT, "pure ML-DSA is message-only");
     psa_destroy_key(key);
+}
+
+/*
+ * Driver entry points called directly, the way the driver's own unit tests
+ * in tf-psa-crypto-drivers would: import validation without the PSA core.
+ */
+#include <pqcp_mldsa_psa_driver.h>
+
+ZTEST(pqcp_primitive, test_psa_mldsa_driver_import_validation)
+{
+    psa_key_attributes_t a = PSA_KEY_ATTRIBUTES_INIT;
+    uint8_t seed[32] = { 1 };
+    uint8_t buf[64];
+    size_t len = 0, bits = 0;
+
+    psa_set_key_type(&a, PSA_KEY_TYPE_ML_DSA_KEY_PAIR);
+    psa_set_key_bits(&a, 192);
+    zassert_equal(pqcp_mldsa_psa_import_key(&a, seed, sizeof(seed), buf, sizeof(buf),
+                                            &len, &bits), PSA_SUCCESS);
+    zassert_equal(len, 32U);
+    zassert_equal(bits, 192U);
+    zassert_equal(pqcp_mldsa_psa_import_key(&a, seed, 31, buf, sizeof(buf), &len, &bits),
+                  PSA_ERROR_INVALID_ARGUMENT, "31-byte seed accepted");
+    psa_set_key_bits(&a, 160);
+    zassert_equal(pqcp_mldsa_psa_import_key(&a, seed, sizeof(seed), buf, sizeof(buf),
+                                            &len, &bits), PSA_ERROR_NOT_SUPPORTED);
 }
 
 #endif /* CONFIG_PQCP_PSA_DRIVER_MLDSA */

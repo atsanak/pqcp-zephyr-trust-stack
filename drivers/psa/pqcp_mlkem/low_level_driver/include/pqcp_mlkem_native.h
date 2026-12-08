@@ -13,6 +13,7 @@
  * MLK_CONFIG_PARAMETER_SET (the Zephyr module does). It must not leak into
  * this multi-level build. */
 #undef MLK_CONFIG_PARAMETER_SET
+#undef MLKEM_K
 #undef MLK_CONFIG_FILE
 #define MLK_CONFIG_FILE "pqcp_mlkem_native_config.h"
 
