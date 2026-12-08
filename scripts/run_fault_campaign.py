@@ -42,12 +42,24 @@ from local_workflow import (  # noqa: E402
 from run_ct_instruction_checks import qemu_run_command  # noqa: E402
 
 TEST_APP_RELATIVE = "tests/ztest_fault_oracle"
+PSA_APP_RELATIVE = "tests/ztest_fault_oracle_psa"
+APP_RELATIVE = [TEST_APP_RELATIVE]  # set from --app in main()
 DEFAULT_TARGETS = (
     "PQCP_MLKEM_NATIVE_MLKEM768_dec",
     "pqcp_mlkem_decapsulate",
     "PQCP_MLDSA_NATIVE_MLDSA65_verify",
     "PQCP_MLDSA_NATIVE_MLDSA65_verify_internal",
     "pqcp_mldsa_verify",
+)
+# The PSA path: TF-PSA-Crypto core entry points and the PQCP driver
+# wrappers (tests/ztest_fault_oracle_psa, --app).
+PSA_TARGETS = (
+    "psa_decapsulate",
+    "pqcp_mlkem_psa_decapsulate",
+    "psa_verify_message",            # psa_verify_internal is inlined here
+    "psa_sign_verify_check_alg",
+    "pqcp_mldsa_psa_verify_message",
+    "mldsa_verify",
 )
 SDK_GNU = "zephyr-sdk-*/gnu/x86_64-zephyr-elf/bin"
 
@@ -88,7 +100,7 @@ def build_image(module: Path, build_dir: Path, west_root: Path,
                 west_cmd: list, env: dict, extra: list = ()) -> Path:
     run_command(
         [*west_cmd, "build", "-p", "always", "-b", "qemu_x86_64",
-         str(module / TEST_APP_RELATIVE), "-d", str(build_dir), "--",
+         str(module / APP_RELATIVE[0]), "-d", str(build_dir), "--",
          f"-DZEPHYR_EXTRA_MODULES={module}", *extra],
         cwd=west_root, env=env, timeout=600)
     run_command(["ninja", "-C", str(build_dir),
@@ -185,6 +197,10 @@ def main() -> int:
                         help="random subset of N faults (seeded); 0 = all")
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--target", action="append")
+    parser.add_argument("--app", choices=("direct", "psa"), default="direct",
+                        help="psa: fault the PSA path (tests/ztest_fault_oracle_psa); "
+                             "the default targets become the PSA core and driver "
+                             "wrapper functions")
     parser.add_argument("--controls", type=int, default=6)
     parser.add_argument("--variant", choices=sorted(VARIANTS),
                         default="plain")
@@ -199,6 +215,8 @@ def main() -> int:
                              "the transient candidates")
     parser.add_argument("--hit-max", type=int, default=1)
     args = parser.parse_args()
+    if args.app == "psa":
+        APP_RELATIVE[0] = PSA_APP_RELATIVE
 
     env = clean_env()
     out = (args.output_dir or (MODULE_PATH / "build-fault-campaign")).resolve()
@@ -231,7 +249,8 @@ def main() -> int:
         return 1
     print("[fault] golden: 3 identical valid runs")
 
-    faults = collect_faults(sym_elf, args.target or DEFAULT_TARGETS)
+    faults = collect_faults(sym_elf, args.target or (
+        PSA_TARGETS if args.app == "psa" else DEFAULT_TARGETS))
     rng = random.Random(args.seed)
     if args.sample and args.sample < len(faults):
         faults = rng.sample(faults, args.sample)
