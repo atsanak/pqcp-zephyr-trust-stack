@@ -38,6 +38,8 @@ series follows the accelerator-driver convention instead (`PSA_WANT_ALG_ML_KEM`
 plus `MBEDTLS_PSA_ACCEL_ALG_ML_KEM`). The name stays free for a future
 in-tree integration of mlkem-native.
 
+On TF-PSA-Crypto `development` (9cf5b1c, 2026-12-11) patches 0005 and 0006 still apply; 0001 to 0003 need a context rebase and 0004 must move to the Jinja dispatch templates (`scripts/data_files/driver_templates/`).
+
 ## Driver (`drivers/psa/pqcp_mlkem`)
 
 | Item | State |
@@ -51,7 +53,7 @@ in-tree integration of mlkem-native.
 
 | Finding | Where | State |
 |---|---|---|
-| Vendor DSA key types `0x7002`/`0x4002` collide with the PQC Extension's ML-DSA key types | TF-PSA-Crypto `include/psa/crypto_extra.h` | local, see `docs/psa-pqc-alignment.md` |
+| Vendor DSA key types `0x7002`/`0x4002` collide with the PQC Extension's ML-DSA key types | TF-PSA-Crypto `include/psa/crypto_extra.h` | fixed on `development` by [Mbed-TLS/TF-PSA-Crypto#912](https://github.com/Mbed-TLS/TF-PSA-Crypto/pull/912) (2026-12-11): DSA types removed, `PSA_KEY_TYPE_ML_DSA_PUBLIC_KEY` = `0x4002`, key pair still the private `TF_PSA_CRYPTO_PSA_KEY_TYPE_ML_DSA_KEY_PAIR` = `0x7002` |
 | `PSA_EXPORT_KEY_OUTPUT_SIZE` falls through to `PSA_BITS_TO_BYTES(key_bits)` for unknown asymmetric types (96 bytes for ML-KEM-768) | TF-PSA-Crypto `include/psa/crypto_sizes.h` | fixed for ML-KEM by patch 0003 |
 | `PSA_ALG_ML_DSA` has no way to pass an FIPS 204 context string, so the runtime's context-bound signatures (`ctx != ""`) cannot go through PSA | PSA Crypto API 1.4 §10.12 | runtime provider returns `-ENOTSUP` |
 
