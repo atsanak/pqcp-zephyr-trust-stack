@@ -42,10 +42,10 @@ in-tree integration of mlkem-native.
 
 | Item | State |
 |---|---|
-| Layout of `zephyrproject-rtos/tf-psa-crypto-drivers` (`psa_driver_api/`, `low_level_driver/`, `tests/`) | local |
+| Layout of `zephyrproject-rtos/tf-psa-crypto-drivers` (`psa_driver_api/`, `low_level_driver/`, `tests/`) | proposed as draft [zephyrproject-rtos/tf-psa-crypto-drivers#4](https://github.com/zephyrproject-rtos/tf-psa-crypto-drivers/pull/4) under `vendor/pqcp/mlkem` |
 | No Zephyr header in `psa_driver_api/` or `low_level_driver/` | checked by the host build |
-| License | MIT. The drivers repository uses BSD-3-Clause (`license.rst`); relicensing is the owner's decision before any proposal |
-| Gerrit review and DCO sign-off (`.gitreview`, `dco.txt` in the drivers repository) | not started |
+| License | MIT here; the copy in the drivers PR is BSD-3-Clause, matching `license.rst` there |
+| Gerrit review and DCO sign-off (`.gitreview`, `dco.txt` in the drivers repository) | DCO sign-off done in the PR; Gerrit not started, offered in the PR |
 
 ## Findings to report upstream
 
