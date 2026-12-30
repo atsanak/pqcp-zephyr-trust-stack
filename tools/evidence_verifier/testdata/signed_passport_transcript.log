@@ -1,7 +1,7 @@
 -- west build: running target run
-[1/4] cd /Users/angelostsanaktsidis/code/PQC/zephyr-ws/build-advisor-signed/zephyr && /Users/angelostsanaktsidis/zephyr-sdk-1.0.1/gnu/x86_64-zephyr-elf/bin/x86_64-zephyr-elf-objcopy -O elf32-i386 /Users/angelostsanaktsidis/code/PQC/zephyr-ws/build-advisor-signed/zephyr/zephyr.elf /Users/angelostsanaktsidis/code/PQC/zephyr-ws/build-advisor-signed/zephyr/zephyr-qemu.elf
-[2/4] cd /Users/angelostsanaktsidis/code/PQC/zephyr-ws/build-advisor-signed/zephyr && /Users/angelostsanaktsidis/zephyr-sdk-1.0.1/gnu/x86_64-zephyr-elf/bin/x86_64-zephyr-elf-objcopy -j .locore /Users/angelostsanaktsidis/code/PQC/zephyr-ws/build-advisor-signed/zephyr/zephyr-qemu.elf /Users/angelostsanaktsidis/code/PQC/zephyr-ws/build-advisor-signed/zephyr/zephyr-qemu-locore.elf 2>&1 | grep -iv "empty loadable segment detected" || true
-[3/4] cd /Users/angelostsanaktsidis/code/PQC/zephyr-ws/build-advisor-signed/zephyr && /Users/angelostsanaktsidis/zephyr-sdk-1.0.1/gnu/x86_64-zephyr-elf/bin/x86_64-zephyr-elf-objcopy -R .locore /Users/angelostsanaktsidis/code/PQC/zephyr-ws/build-advisor-signed/zephyr/zephyr-qemu.elf /Users/angelostsanaktsidis/code/PQC/zephyr-ws/build-advisor-signed/zephyr/zephyr-qemu-main.elf 2>&1 | grep -iv "empty loadable segment detected" || true
+[1/4] cd /work/zephyr-ws/build-advisor-signed/zephyr && /work/zephyr-sdk-1.0.1/gnu/x86_64-zephyr-elf/bin/x86_64-zephyr-elf-objcopy -O elf32-i386 /work/zephyr-ws/build-advisor-signed/zephyr/zephyr.elf /work/zephyr-ws/build-advisor-signed/zephyr/zephyr-qemu.elf
+[2/4] cd /work/zephyr-ws/build-advisor-signed/zephyr && /work/zephyr-sdk-1.0.1/gnu/x86_64-zephyr-elf/bin/x86_64-zephyr-elf-objcopy -j .locore /work/zephyr-ws/build-advisor-signed/zephyr/zephyr-qemu.elf /work/zephyr-ws/build-advisor-signed/zephyr/zephyr-qemu-locore.elf 2>&1 | grep -iv "empty loadable segment detected" || true
+[3/4] cd /work/zephyr-ws/build-advisor-signed/zephyr && /work/zephyr-sdk-1.0.1/gnu/x86_64-zephyr-elf/bin/x86_64-zephyr-elf-objcopy -R .locore /work/zephyr-ws/build-advisor-signed/zephyr/zephyr-qemu.elf /work/zephyr-ws/build-advisor-signed/zephyr/zephyr-qemu-main.elf 2>&1 | grep -iv "empty loadable segment detected" || true
 [3/4] To exit from QEMU enter: 'CTRL+a, x'[QEMU] CPU: qemu64,+x2apic
 c[?7l[2J[0mSeaBIOS (version rel-1.16.3-0-ga6ed6b701f0a-prebuilt.qemu.org)
 Booting from ROM..
@@ -142,4 +142,4 @@ PQCP_DEPLOYMENT_PASSPORT_SIG_CHUNK idx=25 total=26 data=45e380846254eb900bde681c
 PROJECT EXECUTION SUCCESSFUL
 qemu-system-x86_64: terminating on signal 15 from pid 84840 (<unknown process>)
 ninja: build stopped: interrupted by user.
-FATAL ERROR: command exited with status 130: /opt/homebrew/bin/cmake --build /Users/angelostsanaktsidis/code/PQC/zephyr-ws/build-advisor-signed --target run
+FATAL ERROR: command exited with status 130: /opt/homebrew/bin/cmake --build /work/zephyr-ws/build-advisor-signed --target run
